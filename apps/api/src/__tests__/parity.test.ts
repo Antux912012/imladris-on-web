@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
+import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -448,5 +449,38 @@ describe("@imladris/api Native Parity Routes", () => {
     expect(json.editedCode.startsWith("#| label: fig-dist\n#| echo: false\n#| fig-cap: \"Distribution\"\n")).toBe(true);
     expect(json.editedCode).toContain("rnorm(200)");
     expect(json.diffSummary).toContain("lines");
+  });
+
+  it("returns a deterministic GxP IQ/OQ/PQ validation-report attestation for authenticated users", async () => {
+    const unauth = await built.app.inject({
+      method: "GET",
+      url: "/api/compliance/validation-report",
+    });
+    expect(unauth.statusCode).toBe(401);
+
+    const res = await built.app.inject({
+      method: "GET",
+      url: "/api/compliance/validation-report",
+      headers: { cookie: editorCookie },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.service).toBe("imladris-api");
+    expect(body.version).toBe("0.3.0");
+    expect(typeof body.timestamp).toBe("string");
+    expect(body.airGappedMode).toBe(false);
+    expect(body.aiAllowCloud).toBe(true);
+    expect(body.authMode).toBe("team");
+    expect(body.databaseDialect).toBe("sqlite");
+    expect(typeof body.totalAuditEvents).toBe("number");
+    expect(typeof body.totalElectronicSignatures).toBe("number");
+    expect(body.sha256Attestation).toMatch(/^[a-f0-9]{64}$/);
+
+    const { sha256Attestation, ...metadata } = body;
+    const expectedHash = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(metadata), "utf8")
+      .digest("hex");
+    expect(sha256Attestation).toBe(expectedHash);
   });
 });

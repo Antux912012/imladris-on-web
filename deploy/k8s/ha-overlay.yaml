@@ -1,0 +1,333 @@
+# SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
+# SPDX-License-Identifier: Apache-2.0
+# High-Availability (HA) Multi-Pod Kubernetes Overlay for Enterprise & Bio-Clusters.
+# Provides:
+#   - replicas: 3 for imladris-api, imladris-web, and imladris-runner
+#   - PostgreSQL 16 StatefulSet + Service (imladris-postgres)
+#   - Redis Deployment + Service (imladris-redis) for multi-pod state & Pub/Sub
+#   - ReadWriteMany PVC (imladris-workspaces-rwx) for shared NFS/CephFS/EFS workspaces
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: imladris-config
+  namespace: imladris
+data:
+  IMLADRIS_MODE: "vps"
+  AUTH_MODE: "team"
+  REGISTRATION_MODE: "invite"
+  ALLOWED_EMAIL_DOMAINS: ""
+  AIR_GAPPED_MODE: "false"
+  PUBLIC_URL: "https://imladris.example.edu"
+  DATABASE_URL: "postgresql://imladris:REPLACE_POSTGRES_PASSWORD@imladris-postgres:5432/imladris"
+  REDIS_URL: "redis://imladris-redis:6379/0"
+  WORKSPACES_ROOT: "/data/workspaces"
+  RUNNER_URL: "http://imladris-runner:9000"
+  RUNNER_EXEC_TIMEOUT_MS: "60000"
+  AI_ALLOW_CLOUD: "false"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: imladris-secrets
+  namespace: imladris
+type: Opaque
+stringData:
+  # Replace before applying: openssl rand -hex 32
+  JWT_SECRET: "REPLACE_WITH_OPENSSL_RAND_HEX_32"
+  RUNNER_SHARED_SECRET: "REPLACE_WITH_OPENSSL_RAND_HEX_24"
+  POSTGRES_USER: "imladris"
+  POSTGRES_PASSWORD: "REPLACE_POSTGRES_PASSWORD"
+  POSTGRES_DB: "imladris"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: imladris-workspaces-rwx
+  namespace: imladris
+spec:
+  accessModes:
+    - ReadWriteMany
+  # Set your cluster RWX StorageClass (e.g., nfs-client, cephfs, efs-sc)
+  # storageClassName: nfs-client
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: imladris-postgres
+  namespace: imladris
+spec:
+  selector:
+    app: imladris-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: imladris-postgres
+  namespace: imladris
+spec:
+  serviceName: imladris-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: imladris-postgres
+  template:
+    metadata:
+      labels:
+        app: imladris-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: imladris-secrets
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "imladris"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 50Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: imladris-redis
+  namespace: imladris
+spec:
+  selector:
+    app: imladris-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imladris-redis
+  namespace: imladris
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: imladris-redis
+  template:
+    metadata:
+      labels:
+        app: imladris-redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          args: ["--appendonly", "yes"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imladris-api
+  namespace: imladris
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: imladris-api
+  template:
+    metadata:
+      labels:
+        app: imladris-api
+    spec:
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+      containers:
+        - name: api
+          image: ghcr.io/antux912012/imladris-api:latest
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          ports:
+            - containerPort: 3000
+          envFrom:
+            - configMapRef:
+                name: imladris-config
+            - secretRef:
+                name: imladris-secrets
+          volumeMounts:
+            - name: workspaces
+              mountPath: /data/workspaces
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+      volumes:
+        - name: workspaces
+          persistentVolumeClaim:
+            claimName: imladris-workspaces-rwx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: imladris-api
+  namespace: imladris
+spec:
+  selector:
+    app: imladris-api
+  ports:
+    - name: api
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imladris-web
+  namespace: imladris
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: imladris-web
+  template:
+    metadata:
+      labels:
+        app: imladris-web
+    spec:
+      containers:
+        - name: web
+          image: ghcr.io/antux912012/imladris-web:latest
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: imladris-web
+  namespace: imladris
+spec:
+  selector:
+    app: imladris-web
+  ports:
+    - name: web
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: imladris-runner
+  namespace: imladris
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: imladris-runner
+  template:
+    metadata:
+      labels:
+        app: imladris-runner
+    spec:
+      securityContext:
+        fsGroup: 10001
+        runAsNonRoot: true
+      containers:
+        - name: runner
+          image: ghcr.io/antux912012/imladris-runner:latest
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 9000
+          envFrom:
+            - configMapRef:
+                name: imladris-config
+            - secretRef:
+                name: imladris-secrets
+          volumeMounts:
+            - name: workspaces
+              mountPath: /data/workspaces
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "4"
+              memory: "8Gi"
+      volumes:
+        - name: workspaces
+          persistentVolumeClaim:
+            claimName: imladris-workspaces-rwx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: imladris-runner
+  namespace: imladris
+spec:
+  selector:
+    app: imladris-runner
+  ports:
+    - name: runner
+      port: 9000
+      targetPort: 9000

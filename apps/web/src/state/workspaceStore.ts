@@ -35,7 +35,7 @@ export interface EditorSelectionInfo {
   line: number;
 }
 
-export type GridTopology = "quad4" | "quad6";
+export type GridTopology = "quad4" | "quad6" | "coding";
 export type MobilePane = "files" | "editor" | "console" | "preview" | "tools";
 export type TopRightTab = "env" | "outline" | "citations" | "comments";
 export type QualTab = "codebook" | "matrix" | "biostats" | "graph" | "audit";

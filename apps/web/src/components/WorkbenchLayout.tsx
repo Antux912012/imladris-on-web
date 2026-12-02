@@ -48,6 +48,9 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
     activeFilePath,
   } = useWorkspaceStore();
 
+  const [codingLeftTab, setCodingLeftTab] = useState<
+    "files" | "env" | "citations" | "comments" | "outline"
+  >("files");
   const isCompact = useIsCompactViewport(900);
   const isRtfFile = Boolean(activeFilePath?.toLowerCase().endsWith(".rtf"));
   const editorNode = isRtfFile ? <RtfEditorPane /> : <CollabEditor />;
@@ -344,6 +347,102 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
               </PanelGroup>
             </Panel>
           </PanelGroup>
+        </Panel>
+      </PanelGroup>
+    );
+  }
+
+  // Coding View (3-Column VS Code / Zed IDE Topology)
+  if (gridTopology === "coding") {
+    const codingLeftContent =
+      codingLeftTab === "files"
+        ? slots.fileTree
+        : codingLeftTab === "env"
+          ? slots.environmentPane
+          : codingLeftTab === "citations"
+            ? slots.citationsPane
+            : codingLeftTab === "comments"
+              ? slots.commentsPane
+              : slots.outlinePane;
+
+    return (
+      <PanelGroup direction="horizontal" className="min-h-0 flex-1">
+        <Panel defaultSize={20} minSize={14} maxSize={32}>
+          <div className="flex h-full flex-col">
+            <div
+              className="no-scrollbar flex h-8 shrink-0 items-center gap-1 overflow-x-auto px-2 text-xs"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderBottom: "1px solid var(--border-subtle)",
+              }}
+            >
+              {(
+                [
+                  { id: "files", label: "Files" },
+                  { id: "env", label: "Environment" },
+                  { id: "citations", label: "Citations" },
+                  { id: "comments", label: "Comments" },
+                  { id: "outline", label: "Outline" },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCodingLeftTab(tab.id)}
+                  className="shrink-0 rounded px-2 py-0.5 font-medium"
+                  style={{
+                    backgroundColor:
+                      codingLeftTab === tab.id ? "var(--bg-surface)" : "transparent",
+                    color:
+                      codingLeftTab === tab.id ? "var(--fg-primary)" : "var(--fg-muted)",
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1">{codingLeftContent}</div>
+          </div>
+        </Panel>
+        <PanelResizeHandle className="resize-handle-v" />
+        <Panel defaultSize={55} minSize={30}>
+          <PanelGroup direction="vertical">
+            <Panel defaultSize={70} minSize={30}>
+              {editorNode}
+            </Panel>
+            <PanelResizeHandle className="resize-handle-h" />
+            <Panel defaultSize={30} minSize={15}>
+              {slots.consolePane}
+            </Panel>
+          </PanelGroup>
+        </Panel>
+        <PanelResizeHandle className="resize-handle-v" />
+        <Panel defaultSize={25} minSize={18}>
+          <div className="flex h-full flex-col">
+            <div
+              className="flex h-8 shrink-0 items-center gap-1 px-2 text-xs"
+              style={{
+                backgroundColor: "var(--bg-sidebar)",
+                borderBottom: "1px solid var(--border-subtle)",
+              }}
+            >
+              {(["ai", "preview", "plots"] as const).map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setActiveRightTab(tab)}
+                  className="rounded px-2 py-0.5 font-medium capitalize"
+                  style={{
+                    backgroundColor:
+                      activeRightTab === tab ? "var(--bg-surface)" : "transparent",
+                  }}
+                >
+                  {tab === "ai" ? "Elrond AI" : tab}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1">{rightBottomContent}</div>
+          </div>
         </Panel>
       </PanelGroup>
     );

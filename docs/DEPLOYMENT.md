@@ -47,3 +47,16 @@ Base Kustomize manifests are provided in `deploy/k8s/`:
 ```bash
 kubectl apply -k deploy/k8s/
 ```
+
+### Multi-Pod High-Availability (HA) Overlay
+
+For enterprise and bioinformatics cluster deployments requiring horizontal scaling and shared storage, apply `deploy/k8s/ha-overlay.yaml` (after updating `imladris-secrets` and your `ReadWriteMany` `storageClassName`):
+
+- **3 replicas** each for `imladris-api`, `imladris-web`, and `imladris-runner`.
+- **PostgreSQL 16** StatefulSet (`imladris-postgres`) and **Redis** (`imladris-redis`) for multi-pod state and Pub/Sub.
+- **ReadWriteMany PVC** (`imladris-workspaces-rwx`) for shared cluster/NFS workspaces.
+
+```bash
+kubectl apply -f deploy/k8s/namespace.yaml
+kubectl apply -f deploy/k8s/ha-overlay.yaml
+```

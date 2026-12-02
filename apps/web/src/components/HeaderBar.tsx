@@ -148,6 +148,8 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
       setGridTopology("quad4");
     } else if (gridTopology === "quad4") {
       setGridTopology("quad6");
+    } else if (gridTopology === "quad6") {
+      setGridTopology("coding");
     } else {
       setWorkbenchMode("focus");
     }
@@ -158,7 +160,9 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
       ? "Focus"
       : gridTopology === "quad6"
         ? "6-Quad"
-        : "4-Quad";
+        : gridTopology === "coding"
+          ? "Coding"
+          : "4-Quad";
 
   return (
     <header
@@ -293,7 +297,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
         <button
           type="button"
           onClick={cycleLayout}
-          title="Cycle Layout: 4-Quad → 6-Quad Ultrawide → Focus"
+          title="Cycle Layout: Focus → 4-Quad → 6-Quad → Coding"
           className="ui-control hidden items-center gap-1 rounded-md px-2 py-1 text-xs md:flex"
         >
           {workbenchMode === "focus" ? (

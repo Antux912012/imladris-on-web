@@ -4,14 +4,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { AppDb } from "../db/client.js";
 import { auditEvents, electronicSignatures, users } from "../db/schema.js";
 import { verifyPassword } from "../auth/password.js";
-import { requireAdmin, requireWorkspacePermission } from "../auth/rbac.js";
+import { requireAdmin, requireAuth, requireWorkspacePermission } from "../auth/rbac.js";
 import { recordAuditEvent } from "../audit/logger.js";
 
 const SignDocumentBody = z.object({
@@ -245,4 +245,40 @@ export async function registerComplianceRoutes(
       });
     }
   );
+
+  app.get("/api/compliance/validation-report", async (req, reply) => {
+    const user = await requireAuth(req, reply, db, config);
+    if (!user) return;
+
+    const [auditRow] = await db.select({ value: count() }).from(auditEvents);
+    const [sigRow] = await db.select({ value: count() }).from(electronicSignatures);
+
+    const databaseDialect =
+      config.databaseUrl.startsWith("postgres://") ||
+      config.databaseUrl.startsWith("postgresql://")
+        ? "postgresql"
+        : "sqlite";
+
+    const reportMetadata = {
+      service: "imladris-api",
+      version: "0.3.0",
+      timestamp: new Date().toISOString(),
+      airGappedMode: config.airGappedMode,
+      aiAllowCloud: config.aiAllowCloud,
+      authMode: config.authMode,
+      databaseDialect,
+      totalAuditEvents: Number(auditRow?.value ?? 0),
+      totalElectronicSignatures: Number(sigRow?.value ?? 0),
+    };
+
+    const sha256Attestation = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(reportMetadata), "utf8")
+      .digest("hex");
+
+    return reply.send({
+      ...reportMetadata,
+      sha256Attestation,
+    });
+  });
 }
