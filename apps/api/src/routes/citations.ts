@@ -28,7 +28,85 @@ export async function registerCitationRoutes(
     const query = req.query as { id?: string };
     const rawId = query.id?.trim();
     if (!rawId) {
-      return reply.code(400).send({ error: "Missing ?id= parameter (DOI or arXiv ID)" });
+      return reply
+        .code(400)
+        .send({ error: "Missing ?id= parameter (DOI, PubMed PMID, or arXiv ID)" });
+    }
+
+    // Check for PubMed PMID (pmid:12345678, pubmed URL, or 7-9 digit numeric ID)
+    const pmidMatch =
+      /^(?:pmid\s*:?\s*|https?:\/\/(?:www\.)?pubmed\.ncbi\.nlm\.nih\.gov\/)(\d{5,9})\/?$/i.exec(
+        rawId
+      ) ?? (/^\d{7,9}$/.test(rawId) ? [rawId, rawId] : null);
+
+    if (pmidMatch && !rawId.includes("10.")) {
+      const pmid = pmidMatch[1]!;
+      let pmResp: Response;
+      try {
+        pmResp = await fetch(
+          `https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi?db=pubmed&id=${encodeURIComponent(pmid)}&retmode=json`,
+          {
+            headers: { Accept: "application/json" },
+            signal: AbortSignal.timeout(10000),
+          }
+        );
+      } catch {
+        return reply
+          .code(502)
+          .send({ error: "PubMed E-utilities lookup timed out or unreachable" });
+      }
+      if (!pmResp.ok) {
+        return reply
+          .code(502)
+          .send({ error: `PubMed lookup failed (HTTP ${pmResp.status})` });
+      }
+      const pmData = (await pmResp.json()) as {
+        result?: Record<
+          string,
+          {
+            title?: string;
+            fulljournalname?: string;
+            source?: string;
+            pubdate?: string;
+            volume?: string;
+            issue?: string;
+            pages?: string;
+            authors?: Array<{ name?: string }>;
+            articleids?: Array<{ idtype?: string; value?: string }>;
+          }
+        >;
+      };
+      const art = pmData.result?.[pmid];
+      if (!art || !art.title) {
+        return reply.code(404).send({ error: `PubMed PMID ${pmid} not found` });
+      }
+      const title = art.title.replace(/\.$/, "").trim();
+      const journal = art.fulljournalname || art.source || "";
+      const year = (art.pubdate ?? "").slice(0, 4) || "2026";
+      const authors = (art.authors ?? [])
+        .map((a) => a.name ?? "")
+        .filter(Boolean);
+      const firstAuth = (authors[0]?.split(" ")[0] ?? "pmid").toLowerCase();
+      const doiVal =
+        art.articleids?.find((aid) => aid.idtype === "doi")?.value ?? "";
+      const key = sanitizeBibKey(`${firstAuth}${year}_pmid${pmid}`);
+      const bibtex = [
+        `@article{${key},`,
+        authors.length > 0 ? `  author = {${authors.join(" and ")}},` : null,
+        `  title = {${title}},`,
+        journal ? `  journal = {${journal}},` : null,
+        `  year = {${year}},`,
+        art.volume ? `  volume = {${art.volume}},` : null,
+        art.issue ? `  number = {${art.issue}},` : null,
+        art.pages ? `  pages = {${art.pages}},` : null,
+        doiVal ? `  doi = {${doiVal}},` : null,
+        `  pmid = {${pmid}}`,
+        `}`,
+      ]
+        .filter(Boolean)
+        .join("\n");
+
+      return reply.send({ key, title, authors, year, pmid, doi: doiVal || undefined, bibtex });
     }
 
     const cleaned = rawId.replace(/^doi:/i, "").replace(/^arxiv:/i, "").trim();

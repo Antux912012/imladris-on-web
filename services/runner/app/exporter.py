@@ -7,6 +7,7 @@ import asyncio
 import html
 import json
 import shutil
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,50 @@ _FORMAT_EXT = {
     "ipynb": ".ipynb",
     "mallorn": ".mallorn.json",
 }
+
+
+def _write_minimal_odp(src_text: str, out_path: Path) -> None:
+    """Writes a valid OpenDocument Presentation (.odp) ZIP archive from Markdown slides."""
+    slides = [s.strip() for s in src_text.split("\n---\n") if s.strip()] or [src_text.strip() or "Slide 1"]
+    pages_xml = []
+    for idx, slide in enumerate(slides, start=1):
+        lines = [ln.strip() for ln in slide.splitlines() if ln.strip()]
+        title = html.escape(lines[0].lstrip("#").strip()) if lines else f"Slide {idx}"
+        body_ps = "".join(
+            f'<text:p>{html.escape(ln)}</text:p>' for ln in lines[1:12]
+        )
+        pages_xml.append(
+            f'<draw:page draw:name="page{idx}" draw:master-page-name="Default">'
+            f'<draw:frame draw:layer="layout" svg:width="24cm" svg:height="3cm" svg:x="2cm" svg:y="1.5cm">'
+            f'<draw:text-box><text:p>{title}</text:p></draw:text-box></draw:frame>'
+            f'<draw:frame draw:layer="layout" svg:width="24cm" svg:height="14cm" svg:x="2cm" svg:y="5cm">'
+            f'<draw:text-box>{body_ps}</draw:text-box></draw:frame>'
+            f'</draw:page>'
+        )
+
+    content_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content '
+        'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+        'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" '
+        'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+        'xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" '
+        'office:version="1.2">'
+        '<office:body><office:presentation>'
+        + "".join(pages_xml)
+        + '</office:presentation></office:body></office:document-content>'
+    )
+    manifest_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">'
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.presentation"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        '</manifest:manifest>'
+    )
+    with zipfile.ZipFile(out_path, "w") as zf:
+        zf.writestr("mimetype", "application/vnd.oasis.opendocument.presentation", compress_type=zipfile.ZIP_STORED)
+        zf.writestr("content.xml", content_xml, compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
 
 
 async def export_document(
@@ -62,6 +107,39 @@ async def export_document(
             "environment": env_vars,
         }
         out_path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+        rel_out = out_path.relative_to(workspace_dir).as_posix()
+        return {
+            "outputRelPath": rel_out,
+            "sizeBytes": out_path.stat().st_size,
+            "provenance": provenance if include_provenance else None,
+        }
+
+    if export_format == "odp":
+        pandoc_bin = shutil.which("pandoc")
+        soffice_bin = shutil.which("soffice") or shutil.which("libreoffice")
+        converted = False
+        if pandoc_bin and soffice_bin:
+            tmp_pptx = out_dir / f"{stem}.tmp.pptx"
+            p1 = await asyncio.create_subprocess_exec(
+                pandoc_bin, str(src), "-t", "pptx", "-o", str(tmp_pptx),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
+            )
+            await asyncio.wait_for(p1.communicate(), timeout=60)
+            if p1.returncode == 0 and tmp_pptx.is_file():
+                p2 = await asyncio.create_subprocess_exec(
+                    soffice_bin, "--headless", "--convert-to", "odp", "--outdir", str(out_dir), str(tmp_pptx),
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
+                )
+                await asyncio.wait_for(p2.communicate(), timeout=60)
+                gen_odp = out_dir / f"{stem}.tmp.odp"
+                if gen_odp.is_file():
+                    gen_odp.replace(out_path)
+                    converted = True
+                tmp_pptx.unlink(missing_ok=True)
+        if not converted:
+            _write_minimal_odp(src.read_text(encoding="utf-8"), out_path)
         rel_out = out_path.relative_to(workspace_dir).as_posix()
         return {
             "outputRelPath": rel_out,

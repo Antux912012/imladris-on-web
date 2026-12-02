@@ -5,10 +5,12 @@ import type {
   AccessLevel,
   AdminUserSummary,
   AuditEventRecord,
+  BioEntityRecord,
   CommentMessage,
   CommentThread,
   CommunityPluginEntry,
   ComputeJob,
+  DataGridPage,
   Department,
   DocumentSnapshotMeta,
   ElectronicSignature,
@@ -17,6 +19,11 @@ import type {
   ExecuteResponse,
   ExportFormat,
   InstitutionalTemplate,
+  QualAuditEntry,
+  QualBiostatReport,
+  QualCode,
+  QualGraph,
+  QualSegment,
   ReviewLink,
   Role,
   SsoProtocol,
@@ -28,6 +35,55 @@ import type {
   WorkspaceMember,
 } from "@imladris/shared";
 import { localStandaloneApi } from "./localStore";
+
+export interface AlphaFoldSummary {
+  entryId: string;
+  uniprotAccession: string;
+  gene: string;
+  organism: string;
+  sequenceLength: number;
+  meanPlddt: number;
+  plddtPerResidue: number[];
+  pdbUrl: string;
+  cifUrl: string;
+  paeUrl: string;
+}
+
+export interface GalaxyHistory {
+  id: string;
+  name: string;
+  updateTime?: string | null;
+  published?: boolean;
+}
+
+export interface GalaxyDataset {
+  id: string;
+  hid?: number;
+  name: string;
+  extension?: string;
+  state?: string;
+  historyId?: string;
+}
+
+function buildPlddtBarsFromFractions(
+  globalPlddt: number,
+  fractions?: { veryHigh?: number; confident?: number; low?: number; veryLow?: number }
+): number[] {
+  const bins = 48;
+  if (!fractions) {
+    return Array.from({ length: bins }, () => Math.max(0, Math.min(100, globalPlddt || 75)));
+  }
+  const vh = Math.round((fractions.veryHigh ?? 0) * bins);
+  const cf = Math.round((fractions.confident ?? 0) * bins);
+  const lo = Math.round((fractions.low ?? 0) * bins);
+  const vl = Math.max(0, bins - vh - cf - lo);
+  const bars: number[] = [];
+  for (let i = 0; i < vh; i++) bars.push(95);
+  for (let i = 0; i < cf; i++) bars.push(80);
+  for (let i = 0; i < lo; i++) bars.push(60);
+  for (let i = 0; i < vl; i++) bars.push(38);
+  return bars.length > 0 ? bars : Array.from({ length: bins }, () => globalPlddt || 75);
+}
 
 export interface FileTreeItem {
   relPath: string;
@@ -285,21 +341,77 @@ export const api = {
       { method: "POST", body: JSON.stringify(payload) }
     );
   },
-  replyComment: (workspaceId: string, threadId: string, body: string) =>
-    requestJson<{ message: CommentMessage }>(
+  replyComment: async (workspaceId: string, threadId: string, body: string) => {
+    if (isBrowserStandaloneMode()) {
+      return { message: localStandaloneApi.replyComment(workspaceId, threadId, body) };
+    }
+    return requestJson<{ message: CommentMessage }>(
       `/api/workspaces/${workspaceId}/comments/${threadId}/reply`,
       { method: "POST", body: JSON.stringify({ body }) }
-    ),
-  setCommentResolved: (workspaceId: string, threadId: string, resolved: boolean) =>
-    requestJson<{ id: string; resolved: boolean; resolvedAt: number | null }>(
+    );
+  },
+  setCommentResolved: async (workspaceId: string, threadId: string, resolved: boolean) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.setCommentResolved(workspaceId, threadId, resolved);
+    }
+    return requestJson<{ id: string; resolved: boolean; resolvedAt: number | null }>(
       `/api/workspaces/${workspaceId}/comments/${threadId}`,
       { method: "PATCH", body: JSON.stringify({ resolved }) }
-    ),
-  deleteComment: (workspaceId: string, threadId: string) =>
-    requestJson<{ deleted: string }>(
+    );
+  },
+  deleteComment: async (workspaceId: string, threadId: string) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.deleteComment(workspaceId, threadId);
+    }
+    return requestJson<{ deleted: string }>(
       `/api/workspaces/${workspaceId}/comments/${threadId}`,
       { method: "DELETE" }
-    ),
+    );
+  },
+  getCommentsRebuttal: async (workspaceId: string, relPath: string) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.buildCommentRebuttal(workspaceId, relPath);
+    }
+    return requestJson<{
+      path: string;
+      openCount: number;
+      resolvedCount: number;
+      markdown: string;
+    }>(`/api/workspaces/${workspaceId}/comments/rebuttal?path=${encodeURIComponent(relPath)}`);
+  },
+  exportCommentsJson: async (workspaceId: string, relPath: string) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.exportCommentsJson(workspaceId, relPath);
+    }
+    return requestJson<{
+      schemaVersion: number;
+      format: string;
+      relPath: string;
+      exportedAt: string;
+      threads: CommentThread[];
+    }>(`/api/workspaces/${workspaceId}/comments/export?path=${encodeURIComponent(relPath)}`);
+  },
+  mergeComments: async (
+    workspaceId: string,
+    payload: {
+      path: string;
+      threads: Array<{
+        id?: string;
+        anchorLine: number;
+        anchorQuote: string;
+        resolved?: boolean;
+        messages: Array<{ authorName?: string; authorColor?: string; body: string; createdAt?: number }>;
+      }>;
+    }
+  ) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.mergeComments(workspaceId, payload.path, payload.threads);
+    }
+    return requestJson<{ mergedThreads: number; mergedMessages: number; skipped: number }>(
+      `/api/workspaces/${workspaceId}/comments/merge`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  },
 
   listFiles: async (workspaceId: string) => {
     if (isBrowserStandaloneMode()) {
@@ -399,12 +511,54 @@ export const api = {
   chatAi: (
     messages: Array<{ role: "user" | "assistant" | "system"; content: string }>,
     provider?: "local" | "cloud",
-    model?: string
+    model?: string,
+    opts?: { temperature?: number; phiLock?: boolean }
   ) =>
     requestJson<{ reply: string; provider: string }>("/api/ai/chat", {
       method: "POST",
-      body: JSON.stringify({ messages, provider, model }),
+      body: JSON.stringify({
+        messages,
+        provider,
+        model,
+        ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+        ...(opts?.phiLock !== undefined ? { phiLock: opts.phiLock } : {}),
+      }),
     }),
+
+  directEditAi: async (payload: {
+    instruction: string;
+    code: string;
+    language?: string;
+    quartoOptions?: string[];
+    provider?: "local" | "cloud";
+    model?: string;
+    temperature?: number;
+    phiLock?: boolean;
+  }) => {
+    if (isBrowserStandaloneMode()) {
+      const lines = payload.code.split("\n");
+      const preservedOptions = lines.filter((l) => /^\s*#\|/.test(l)).map((l) => l.trim());
+      const body = lines.filter((l) => !/^\s*#\|/.test(l)).join("\n");
+      const proposedBody = `# Elrond AI preview (${payload.instruction})\n${body}`;
+      const editedCode =
+        preservedOptions.length > 0
+          ? `${preservedOptions.join("\n")}\n${proposedBody}`
+          : proposedBody;
+      return {
+        editedCode,
+        diffSummary: "+1 / -0 lines (Browser Standalone preview — connect self-hosted Ollama for live LLM edits)",
+        preservedOptions,
+      };
+    }
+    return requestJson<{
+      editedCode: string;
+      diffSummary: string;
+      preservedOptions: string[];
+    }>("/api/ai/direct-edit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
 
   listPlugins: async () => {
     if (isBrowserStandaloneMode()) return { plugins: [] };
@@ -760,4 +914,338 @@ export const api = {
       `/api/workspaces/${workspaceId}/hpc/jobs/${jobId}/cancel`,
       { method: "POST" }
     ),
+
+  // 11. DataGrid Viewer (CSV, TSV, CSV.GZ, VCF, BED, GTF & Live DataFrames)
+  getDataGrid: async (
+    workspaceId: string,
+    opts: {
+      path?: string;
+      varName?: string;
+      page?: number;
+      colPage?: number;
+      rowLimit?: number;
+      colLimit?: number;
+      sortCol?: string;
+      sortDir?: "asc" | "desc";
+      filter?: string;
+    }
+  ): Promise<DataGridPage> => {
+    const rowLimit = opts.rowLimit ?? 100;
+    const colLimit = opts.colLimit ?? 50;
+    const rowOffset = (opts.page ?? 0) * rowLimit;
+    const colOffset = (opts.colPage ?? 0) * colLimit;
+
+    if (isBrowserStandaloneMode()) {
+      if (opts.varName) {
+        throw new Error(
+          "Live kernel DataFrame inspection requires Imladris Desktop or self-hosted Imladris on Web."
+        );
+      }
+      if (!opts.path) throw new Error("No dataset path specified");
+      return localStandaloneApi.getDataGrid(workspaceId, opts.path, {
+        rowOffset,
+        rowLimit,
+        colOffset,
+        colLimit,
+        sortBy: opts.sortCol,
+        sortDir: opts.sortDir,
+        search: opts.filter,
+      });
+    }
+
+    const params = new URLSearchParams();
+    if (opts.path) params.set("path", opts.path);
+    if (opts.varName) params.set("varName", opts.varName);
+    params.set("rowOffset", String(rowOffset));
+    params.set("rowLimit", String(rowLimit));
+    params.set("colOffset", String(colOffset));
+    params.set("colLimit", String(colLimit));
+    if (opts.sortCol) params.set("sortBy", opts.sortCol);
+    if (opts.sortDir) params.set("sortDir", opts.sortDir);
+    if (opts.filter) params.set("search", opts.filter);
+
+    return requestJson<DataGridPage>(
+      `/api/workspaces/${workspaceId}/datagrid?${params.toString()}`
+    );
+  },
+
+  // 12. Qualitative Analysis Workbench
+  qualListCodes: async (workspaceId: string) => {
+    if (isBrowserStandaloneMode()) {
+      return { codes: localStandaloneApi.qualListCodes(workspaceId) };
+    }
+    const res = await requestJson<{ codes: QualCode[] }>(
+      `/api/workspaces/${workspaceId}/qual/codes`
+    );
+    return {
+      codes: res.codes.map((c) => ({
+        ...c,
+        id: c.id.startsWith(`${workspaceId}::`) ? c.id.slice(workspaceId.length + 2) : c.id,
+      })),
+    };
+  },
+  qualCreateCode: async (
+    workspaceId: string,
+    payload: {
+      id?: string;
+      label: string;
+      color: string;
+      domain?: string;
+      parentId?: string | null;
+      description?: string;
+    }
+  ) => {
+    if (isBrowserStandaloneMode()) {
+      const code: QualCode = {
+        id:
+          payload.id ||
+          payload.label
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .slice(0, 24),
+        label: payload.label,
+        color: payload.color,
+        domain: payload.domain ?? "clinical",
+        parentId: payload.parentId ?? null,
+        description: payload.description ?? "",
+      };
+      return { code: localStandaloneApi.qualCreateCode(workspaceId, code) };
+    }
+    return requestJson<{ code: QualCode }>(
+      `/api/workspaces/${workspaceId}/qual/codes`,
+      { method: "POST", body: JSON.stringify(payload) }
+    );
+  },
+  qualDeleteCode: async (workspaceId: string, codeId: string) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.qualDeleteCode(workspaceId, codeId);
+    }
+    return requestJson<{ deleted: string }>(
+      `/api/workspaces/${workspaceId}/qual/codes/${encodeURIComponent(codeId)}`,
+      { method: "DELETE" }
+    );
+  },
+  qualSyncSpans: async (workspaceId: string, path: string, content: string) => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.qualSyncSpans(workspaceId, path, content);
+    }
+    const res = await requestJson<{
+      segments: QualSegment[];
+      sdvHash: string;
+      auditEntry: QualAuditEntry;
+    }>(`/api/workspaces/${workspaceId}/qual/sync`, {
+      method: "POST",
+      body: JSON.stringify({ path, content }),
+    });
+    return {
+      segments: res.segments,
+      syncedCount: res.segments.length,
+      sdvHash: res.sdvHash,
+    };
+  },
+  qualListSegments: async (workspaceId: string) => {
+    if (isBrowserStandaloneMode()) {
+      return { segments: localStandaloneApi.qualListSegments(workspaceId) };
+    }
+    return requestJson<{ segments: QualSegment[] }>(
+      `/api/workspaces/${workspaceId}/qual/segments`
+    );
+  },
+  qualGetBiostats: async (workspaceId: string): Promise<QualBiostatReport> => {
+    if (isBrowserStandaloneMode()) {
+      return localStandaloneApi.qualGetBiostats(workspaceId);
+    }
+    const res = await requestJson<{ report: QualBiostatReport }>(
+      `/api/workspaces/${workspaceId}/qual/biostats`
+    );
+    return res.report;
+  },
+  qualGetNetwork: async (
+    workspaceId: string,
+    mode: "cooccurrence" | "bipartite" = "cooccurrence"
+  ) => {
+    if (isBrowserStandaloneMode()) {
+      return { graph: localStandaloneApi.qualGetNetwork(workspaceId, mode) };
+    }
+    return requestJson<{ graph: QualGraph; serialized: string }>(
+      `/api/workspaces/${workspaceId}/qual/network?mode=${mode}`
+    );
+  },
+  qualImportNetwork: async (
+    workspaceId: string,
+    format: "cx2" | "graphml",
+    data: string
+  ) => {
+    if (isBrowserStandaloneMode()) {
+      return { ok: true };
+    }
+    return requestJson<{ graph: QualGraph }>(
+      `/api/workspaces/${workspaceId}/qual/network/import`,
+      { method: "POST", body: JSON.stringify({ format, data }) }
+    );
+  },
+  qualGetAudit: async (workspaceId: string) => {
+    if (isBrowserStandaloneMode()) {
+      return { entries: localStandaloneApi.qualGetAudit(workspaceId) };
+    }
+    return requestJson<{ entries: QualAuditEntry[] }>(
+      `/api/workspaces/${workspaceId}/qual/audit`
+    );
+  },
+
+  // 13. Scientific Bridges (Yavanna, Taniquetil, Arekyer)
+  yavannaUniProt: async (q: string): Promise<{ entity: BioEntityRecord }> => {
+    if (isBrowserStandaloneMode()) {
+      const clean = q.trim().toUpperCase();
+      const apiUrl = `https://rest.uniprot.org/uniprotkb/${encodeURIComponent(clean)}.json`;
+      const resp = await fetch(apiUrl, { headers: { Accept: "application/json" } });
+      if (!resp.ok) throw new Error(`UniProtKB lookup failed (HTTP ${resp.status})`);
+      const obj = (await resp.json()) as Record<string, unknown>;
+      const acc = typeof obj.primaryAccession === "string" ? obj.primaryAccession : clean;
+      const uniId = typeof obj.uniProtkbId === "string" ? obj.uniProtkbId : acc;
+      const org = (obj.organism as { scientificName?: string } | undefined)?.scientificName ?? "Unknown";
+      const seq = obj.sequence as { length?: number; molWeight?: number } | undefined;
+      return {
+        entity: {
+          database: "UniProtKB",
+          id: acc,
+          symbol: uniId,
+          name: uniId,
+          organism: org,
+          spec: seq?.length ? `Length: ${seq.length} aa | Mass: ${seq.molWeight ?? "?"} Da` : uniId,
+          canonicalUrl: `https://www.uniprot.org/uniprotkb/${encodeURIComponent(acc)}/entry`,
+          apiUrl,
+        },
+      };
+    }
+    const res = await requestJson<{ records: BioEntityRecord[] }>(
+      `/api/bridges/yavanna/uniprot?q=${encodeURIComponent(q)}`
+    );
+    if (!res.records[0]) throw new Error(`No UniProtKB record found for '${q}'`);
+    return { entity: res.records[0] };
+  },
+
+  yavannaEnsembl: async (query: string): Promise<{ entity: BioEntityRecord }> => {
+    if (isBrowserStandaloneMode()) {
+      const [speciesPart, symPart] = query.includes(":")
+        ? query.split(":", 2)
+        : ["homo_sapiens", query];
+      const sp = (speciesPart || "homo_sapiens").trim().toLowerCase();
+      const sym = (symPart || query).trim();
+      const apiUrl = sym.toUpperCase().startsWith("ENS")
+        ? `https://rest.ensembl.org/lookup/id/${encodeURIComponent(sym.toUpperCase())}?content-type=application/json`
+        : `https://rest.ensembl.org/lookup/symbol/${encodeURIComponent(sp)}/${encodeURIComponent(sym)}?content-type=application/json`;
+      const resp = await fetch(apiUrl, { headers: { Accept: "application/json" } });
+      if (!resp.ok) throw new Error(`Ensembl lookup failed (HTTP ${resp.status})`);
+      const obj = (await resp.json()) as Record<string, unknown>;
+      const geneId = typeof obj.id === "string" ? obj.id : sym;
+      return {
+        entity: {
+          database: "Ensembl",
+          id: geneId,
+          symbol: typeof obj.display_name === "string" ? obj.display_name : sym,
+          name: typeof obj.description === "string" ? obj.description : sym,
+          organism: sp.replace(/_/g, " "),
+          spec: `Chr ${String(obj.seq_region_name ?? "?")}:${String(obj.start ?? 0)}-${String(obj.end ?? 0)}`,
+          canonicalUrl: `https://www.ensembl.org/id/${encodeURIComponent(geneId)}`,
+          apiUrl,
+        },
+      };
+    }
+    const res = await requestJson<{ records: BioEntityRecord[] }>(
+      `/api/bridges/yavanna/ensembl?query=${encodeURIComponent(query)}`
+    );
+    if (!res.records[0]) throw new Error(`No Ensembl record found for '${query}'`);
+    return { entity: res.records[0] };
+  },
+
+  taniquetilAlphaFold: async (id: string): Promise<AlphaFoldSummary> => {
+    if (isBrowserStandaloneMode()) {
+      const clean = id.trim().toUpperCase();
+      const resp = await fetch(
+        `https://alphafold.ebi.ac.uk/api/prediction/${encodeURIComponent(clean)}`
+      );
+      if (!resp.ok) throw new Error(`AlphaFold DB lookup failed (HTTP ${resp.status})`);
+      const arr = (await resp.json()) as Array<Record<string, unknown>>;
+      const pred = arr[0];
+      if (!pred) throw new Error(`No AlphaFold prediction found for '${clean}'`);
+      const globalPlddt = typeof pred.globalMetricValue === "number" ? pred.globalMetricValue : 0;
+      return {
+        entryId: String(pred.entryId ?? clean),
+        uniprotAccession: String(pred.uniprotAccession ?? clean),
+        gene: String(pred.gene ?? clean),
+        organism: String(pred.organismScientificName ?? "Unknown"),
+        sequenceLength:
+          typeof pred.uniprotEnd === "number" && typeof pred.uniprotStart === "number"
+            ? pred.uniprotEnd - pred.uniprotStart + 1
+            : 0,
+        meanPlddt: globalPlddt,
+        plddtPerResidue: buildPlddtBarsFromFractions(globalPlddt, {
+          veryHigh: Number(pred.fractionPlddtVeryHigh ?? 0),
+          confident: Number(pred.fractionPlddtConfident ?? 0),
+          low: Number(pred.fractionPlddtLow ?? 0),
+          veryLow: Number(pred.fractionPlddtVeryLow ?? 0),
+        }),
+        pdbUrl: String(pred.pdbUrl ?? ""),
+        cifUrl: String(pred.cifUrl ?? ""),
+        paeUrl: String(pred.paeDocUrl ?? ""),
+      };
+    }
+    const res = await requestJson<{
+      entry: {
+        entryId: string;
+        uniprotAccession: string;
+        gene: string;
+        organism: string;
+        sequenceLength: number;
+        globalPlddt: number;
+        plddtFractions?: {
+          veryHigh?: number;
+          confident?: number;
+          low?: number;
+          veryLow?: number;
+        };
+        pdbUrl: string;
+        cifUrl: string;
+        paeDocUrl: string;
+      };
+    }>(`/api/bridges/taniquetil/alphafold?id=${encodeURIComponent(id)}`);
+    const e = res.entry;
+    return {
+      entryId: e.entryId,
+      uniprotAccession: e.uniprotAccession,
+      gene: e.gene,
+      organism: e.organism,
+      sequenceLength: e.sequenceLength,
+      meanPlddt: e.globalPlddt,
+      plddtPerResidue: buildPlddtBarsFromFractions(e.globalPlddt, e.plddtFractions),
+      pdbUrl: e.pdbUrl,
+      cifUrl: e.cifUrl,
+      paeUrl: e.paeDocUrl,
+    };
+  },
+
+  arekyerHistories: async (serverUrl: string, apiKey: string) => {
+    if (isBrowserStandaloneMode()) {
+      throw new Error(
+        "Galaxy API proxy requires self-hosted Imladris on Web or Imladris Desktop due to browser CORS."
+      );
+    }
+    return requestJson<{ histories: GalaxyHistory[] }>("/api/bridges/arekyer/histories", {
+      method: "POST",
+      body: JSON.stringify({ serverUrl, apiKey }),
+    });
+  },
+
+  arekyerDatasets: async (serverUrl: string, apiKey: string, historyId: string) => {
+    if (isBrowserStandaloneMode()) {
+      throw new Error(
+        "Galaxy API proxy requires self-hosted Imladris on Web or Imladris Desktop due to browser CORS."
+      );
+    }
+    return requestJson<{ datasets: GalaxyDataset[] }>("/api/bridges/arekyer/datasets", {
+      method: "POST",
+      body: JSON.stringify({ serverUrl, apiKey, historyId }),
+    });
+  },
 };

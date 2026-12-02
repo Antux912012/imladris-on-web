@@ -12,6 +12,7 @@ import { WorkbenchLayout } from "./components/WorkbenchLayout";
 import { FileTreePane } from "./components/FileTreePane";
 import { ConsolePane } from "./components/ConsolePane";
 import { EnvironmentPane } from "./components/EnvironmentPane";
+import { OutlinePane } from "./components/OutlinePane";
 import { CitationsPane } from "./components/CitationsPane";
 import { CommentsPane } from "./components/CommentsPane";
 import { LivePreviewPane } from "./components/LivePreviewPane";
@@ -54,6 +55,61 @@ const ResearchHubModal = lazy(() =>
     default: m.ResearchHubModal,
   }))
 );
+const PreferencesModal = lazy(() =>
+  import("./components/PreferencesModal").then((m) => ({
+    default: m.PreferencesModal,
+  }))
+);
+const CommandPaletteModal = lazy(() =>
+  import("./components/CommandPaletteModal").then((m) => ({
+    default: m.CommandPaletteModal,
+  }))
+);
+const ShortcutsModal = lazy(() =>
+  import("./components/ShortcutsModal").then((m) => ({
+    default: m.ShortcutsModal,
+  }))
+);
+const OnboardingTourModal = lazy(() =>
+  import("./components/OnboardingTourModal").then((m) => ({
+    default: m.OnboardingTourModal,
+  }))
+);
+const QualWorkbenchModal = lazy(() =>
+  import("./components/QualWorkbenchModal").then((m) => ({
+    default: m.QualWorkbenchModal,
+  }))
+);
+const ScientificStudiosModal = lazy(() =>
+  import("./components/ScientificStudiosModal").then((m) => ({
+    default: m.ScientificStudiosModal,
+  }))
+);
+const MathChemStudioModal = lazy(() =>
+  import("./components/MathChemStudioModal").then((m) => ({
+    default: m.MathChemStudioModal,
+  }))
+);
+const MermaidFlowStudioModal = lazy(() =>
+  import("./components/MermaidFlowStudioModal").then((m) => ({
+    default: m.MermaidFlowStudioModal,
+  }))
+);
+const TemplatesModal = lazy(() =>
+  import("./components/TemplatesModal").then((m) => ({
+    default: m.TemplatesModal,
+  }))
+);
+const HelpHubModal = lazy(() =>
+  import("./components/HelpHubModal").then((m) => ({
+    default: m.HelpHubModal,
+  }))
+);
+const DataGridModal = lazy(() =>
+  import("./components/DataGridModal").then((m) => ({
+    default: m.DataGridModal,
+  }))
+);
 
 export function App() {
   const {
@@ -67,8 +123,65 @@ export function App() {
     appendConsole,
     addPlots,
     setEnvVariables,
+    applyStoredAppearance,
   } = useWorkspaceStore();
   const [booting, setBooting] = useState(true);
+
+  useEffect(() => {
+    applyStoredAppearance();
+  }, [applyStoredAppearance]);
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const store = useWorkspaceStore.getState();
+
+      if (e.key === "F1") {
+        e.preventDefault();
+        store.openHelpHub(store.getWordUnderCursor());
+        return;
+      }
+
+      if (!mod) return;
+
+      const lower = e.key.toLowerCase();
+
+      if (lower === "k" && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.setShowCommandPaletteModal(!store.showCommandPaletteModal);
+      } else if (lower === "p" && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.setShowCommandPaletteModal(true);
+      } else if ((e.key === "?" || (e.key === "/" && e.shiftKey)) && !e.altKey) {
+        e.preventDefault();
+        store.setShowShortcutsModal(!store.showShortcutsModal);
+      } else if (e.key === "," && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.setShowPreferencesModal(!store.showPreferencesModal);
+      } else if (lower === "m" && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.setShowMathChemModal(true);
+      } else if (lower === "d" && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.setShowMermaidModal(true);
+      } else if (lower === "e" && e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        store.requestElrondDirectEdit();
+      } else if (lower === "t" && e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        store.insertIntoEditor(
+          "\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| Value A | Value B | Value C |\n"
+        );
+      } else if (lower === "m" && e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        store.setActiveTopRightTab("comments");
+        store.setMobilePane("tools");
+      }
+    };
+
+    window.addEventListener("keydown", onGlobalKeyDown);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, []);
 
   const loadWorkspaces = useCallback(async () => {
     const res = await api.listWorkspaces();
@@ -225,6 +338,7 @@ export function App() {
           fileTree: <FileTreePane />,
           consolePane: <ConsolePane />,
           environmentPane: <EnvironmentPane />,
+          outlinePane: <OutlinePane />,
           citationsPane: <CitationsPane />,
           commentsPane: <CommentsPane />,
           previewPane: <LivePreviewPane />,
@@ -244,6 +358,17 @@ export function App() {
         <ClassroomModal />
         <ComplianceSignModal />
         <ResearchHubModal />
+        <PreferencesModal />
+        <CommandPaletteModal />
+        <ShortcutsModal />
+        <OnboardingTourModal />
+        <QualWorkbenchModal />
+        <ScientificStudiosModal />
+        <MathChemStudioModal />
+        <MermaidFlowStudioModal />
+        <TemplatesModal />
+        <HelpHubModal />
+        <DataGridModal />
       </Suspense>
       <DemoUpgradeModal />
     </div>

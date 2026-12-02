@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { marked } from "marked";
 import katex from "katex";
+import { parseRtfToHtml } from "@imladris/shared";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
 function stripFrontmatter(src: string): string {
@@ -98,12 +99,19 @@ export function LivePreviewPane() {
   }, [docContent]);
 
   const isRawHtml = Boolean(activeFilePath?.toLowerCase().endsWith(".html"));
+  const isRtf = Boolean(activeFilePath?.toLowerCase().endsWith(".rtf"));
   const srcDoc = useMemo(() => {
     if (isRawHtml) {
       return debouncedContent;
     }
+    if (isRtf) {
+      const dark = theme === "dark";
+      const bg = dark ? "#1e1e1e" : "#ffffff";
+      const fg = dark ? "#eeeeee" : "#2e3436";
+      return `<!doctype html><html><head><meta charset="utf-8" /><style>body{font-family:system-ui,sans-serif;line-height:1.6;max-width:780px;margin:0 auto;padding:24px;color:${fg};background:${bg};}</style></head><body>${parseRtfToHtml(debouncedContent)}</body></html>`;
+    }
     return renderMathAndMarkdown(debouncedContent, theme === "dark");
-  }, [debouncedContent, isRawHtml, theme]);
+  }, [debouncedContent, isRawHtml, isRtf, theme]);
 
   return (
     <iframe

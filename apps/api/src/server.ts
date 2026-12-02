@@ -33,6 +33,9 @@ import { registerCitationRoutes } from "./routes/citations.js";
 import { registerAiRoutes } from "./routes/ai.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
 import { registerCommentRoutes } from "./routes/comments.js";
+import { registerQualRoutes } from "./routes/qual.js";
+import { registerBridgeRoutes } from "./routes/bridges.js";
+import { registerDataGridRoutes } from "./routes/datagrid.js";
 import { WorkspaceEventBus, registerEventRoutes } from "./ws/events.js";
 import { createHocuspocusServer, registerCollabRoutes } from "./collab/hocuspocus.js";
 
@@ -142,6 +145,9 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   await registerAiRoutes(app, db, config);
   await registerPluginRoutes(app, db, config);
   await registerCommentRoutes(app, db, config, eventBus);
+  await registerQualRoutes(app, db, config);
+  await registerBridgeRoutes(app, db, config);
+  await registerDataGridRoutes(app, db, config);
   await registerEventRoutes(app, db, config, eventBus);
   await registerCollabRoutes(app, hocuspocus);
 

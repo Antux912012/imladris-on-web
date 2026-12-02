@@ -10,6 +10,9 @@ import {
   Table,
   Download,
   RotateCcw,
+  FilePlus2,
+  Sigma,
+  GitBranch,
 } from "lucide-react";
 import type { ExportFormat } from "@imladris/shared";
 import { api, isBrowserStandaloneMode } from "../lib/api";
@@ -24,6 +27,9 @@ export function RibbonBar() {
     appendConsole,
     setEnvVariables,
     setShowDemoUpgradeModal,
+    setShowMathChemModal,
+    setShowMermaidModal,
+    setShowTemplatesModal,
   } = useWorkspaceStore();
   const [showTablePicker, setShowTablePicker] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("html");
@@ -144,23 +150,27 @@ export function RibbonBar() {
 
         <button
           type="button"
-          onClick={() =>
-            insertIntoEditor('\n$$\n\\hat{\\beta} = (X^{\\top} X)^{-1} X^{\\top} y\n$$\n')
-          }
-          title="Insert LaTeX Math Block"
+          onClick={() => setShowMathChemModal(true)}
+          title="Math & Chemical Reaction Studio (Ctrl+M)"
           className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
         >
-          +Math
+          <Sigma className="h-3.5 w-3.5" /> Math &amp; Chem
         </button>
         <button
           type="button"
-          onClick={() =>
-            insertIntoEditor('\n```{mermaid}\nflowchart LR\n  A[Raw Data] --> B[Analysis] --> C[Manuscript]\n```\n')
-          }
-          title="Insert Mermaid Diagram"
+          onClick={() => setShowMermaidModal(true)}
+          title="Visual Flow & Mermaid Studio (Ctrl+Shift+D)"
           className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
         >
-          +Mermaid
+          <GitBranch className="h-3.5 w-3.5" /> Mermaid
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowTemplatesModal(true)}
+          title="Publisher LaTeX Templates, Decks, .Rproj & .rtf"
+          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+        >
+          <FilePlus2 className="h-3.5 w-3.5" /> Templates
         </button>
         <button
           type="button"

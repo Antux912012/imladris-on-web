@@ -5,11 +5,13 @@ import { useEffect, useState } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { useWorkspaceStore, type MobilePane } from "../state/workspaceStore";
 import { CollabEditor } from "./CollabEditor";
+import { RtfEditorPane } from "./RtfEditorPane";
 
 export interface WorkbenchSlots {
   fileTree: React.ReactNode;
   consolePane: React.ReactNode;
   environmentPane: React.ReactNode;
+  outlinePane: React.ReactNode;
   citationsPane: React.ReactNode;
   commentsPane: React.ReactNode;
   previewPane: React.ReactNode;
@@ -43,9 +45,12 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
     setActiveRightTab,
     activeTopRightTab,
     setActiveTopRightTab,
+    activeFilePath,
   } = useWorkspaceStore();
 
   const isCompact = useIsCompactViewport(900);
+  const isRtfFile = Boolean(activeFilePath?.toLowerCase().endsWith(".rtf"));
+  const editorNode = isRtfFile ? <RtfEditorPane /> : <CollabEditor />;
 
   const rightBottomContent =
     activeRightTab === "preview"
@@ -57,9 +62,11 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
   const topRightContent =
     activeTopRightTab === "env"
       ? slots.environmentPane
-      : activeTopRightTab === "citations"
-        ? slots.citationsPane
-        : slots.commentsPane;
+      : activeTopRightTab === "outline"
+        ? slots.outlinePane
+        : activeTopRightTab === "citations"
+          ? slots.citationsPane
+          : slots.commentsPane;
 
   // Compact / Mobile / Narrow Tablet: Single-pane adaptive switcher
   if (isCompact) {
@@ -98,7 +105,7 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
         </div>
         <div className="min-h-0 flex-1">
           {mobilePane === "files" && slots.fileTree}
-          {mobilePane === "editor" && <CollabEditor />}
+          {mobilePane === "editor" && editorNode}
           {mobilePane === "console" && slots.consolePane}
           {mobilePane === "preview" && slots.previewPane}
           {mobilePane === "tools" && (
@@ -122,6 +129,19 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
                   }}
                 >
                   Environment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTopRightTab("outline")}
+                  className="rounded px-2 py-0.5 font-medium"
+                  style={{
+                    backgroundColor:
+                      activeTopRightTab === "outline"
+                        ? "var(--bg-surface)"
+                        : "transparent",
+                  }}
+                >
+                  Outline
                 </button>
                 <button
                   type="button"
@@ -182,7 +202,7 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
         </Panel>
         <PanelResizeHandle className="resize-handle-v" />
         <Panel defaultSize={44} minSize={25}>
-          <CollabEditor />
+          {editorNode}
         </Panel>
         <PanelResizeHandle className="resize-handle-v" />
         <Panel defaultSize={38} minSize={20}>
@@ -223,7 +243,7 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
         <Panel defaultSize={34} minSize={22}>
           <PanelGroup direction="vertical">
             <Panel defaultSize={66} minSize={28}>
-              <CollabEditor />
+              {editorNode}
             </Panel>
             <PanelResizeHandle className="resize-handle-h" />
             <Panel defaultSize={34} minSize={15}>
@@ -267,6 +287,19 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
                     }}
                   >
                     Environment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTopRightTab("outline")}
+                    className="rounded px-2 py-0.5 font-medium"
+                    style={{
+                      backgroundColor:
+                        activeTopRightTab === "outline"
+                          ? "var(--bg-surface)"
+                          : "transparent",
+                    }}
+                  >
+                    Outline
                   </button>
                   <button
                     type="button"
@@ -326,7 +359,7 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
       <Panel defaultSize={46} minSize={25}>
         <PanelGroup direction="vertical">
           <Panel defaultSize={68} minSize={30}>
-            <CollabEditor />
+            {editorNode}
           </Panel>
           <PanelResizeHandle className="resize-handle-h" />
           <Panel defaultSize={32} minSize={15}>
@@ -358,6 +391,19 @@ export function WorkbenchLayout({ slots }: { slots: WorkbenchSlots }) {
                   }}
                 >
                   Environment
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTopRightTab("outline")}
+                  className="rounded px-2 py-0.5 font-medium"
+                  style={{
+                    backgroundColor:
+                      activeTopRightTab === "outline"
+                        ? "var(--bg-surface)"
+                        : "transparent",
+                  }}
+                >
+                  Outline
                 </button>
                 <button
                   type="button"

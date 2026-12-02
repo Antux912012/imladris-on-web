@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Table2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
 export function EnvironmentPane() {
-  const { activeWorkspace, envVariables, setEnvVariables } = useWorkspaceStore();
+  const { activeWorkspace, envVariables, setEnvVariables, setDataGridTarget } =
+    useWorkspaceStore();
 
   async function handleRefresh() {
     if (!activeWorkspace) return;
@@ -61,10 +62,28 @@ export function EnvironmentPane() {
                     {v.type}
                   </td>
                   <td className="max-w-[180px] truncate px-2 py-1 font-mono">
-                    {v.rows !== undefined && v.cols !== undefined
-                      ? `[${v.rows}×${v.cols}] `
-                      : ""}
-                    {v.preview}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="truncate">
+                        {v.rows !== undefined && v.cols !== undefined
+                          ? `[${v.rows}×${v.cols}] `
+                          : ""}
+                        {v.preview}
+                      </span>
+                      {(v.rows !== undefined ||
+                        /frame|table|tibble|matrix/i.test(v.type)) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDataGridTarget({ kind: "var", varName: v.name })
+                          }
+                          title={`Inspect ${v.name} in DataGrid Viewer`}
+                          className="ui-hover shrink-0 rounded p-0.5"
+                          style={{ color: "var(--accent)" }}
+                        >
+                          <Table2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

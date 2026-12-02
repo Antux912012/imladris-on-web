@@ -15,8 +15,8 @@ SPDX-License-Identifier: Apache-2.0
 </p>
 
 <p align="center">
-  <a href="https://github.com/Antux912012/imladris"><img src="https://img.shields.io/badge/Sister%20Project-Imladris%20v0.42.1-5E81AC?style=flat-square" alt="Native Imladris"></a>
-  <img src="https://img.shields.io/badge/Version-v0.2.0-blue?style=flat-square" alt="Version v0.2.0">
+  <a href="https://github.com/Antux912012/imladris"><img src="https://img.shields.io/badge/Sister%20Project-Imladris%20v0.46.0-5E81AC?style=flat-square" alt="Native Imladris"></a>
+  <img src="https://img.shields.io/badge/Version-v0.3.0-blue?style=flat-square" alt="Version v0.3.0">
   <img src="https://img.shields.io/badge/Docker%20%7C%20Podman%20%7C%20K8s-Ready-2496ED?style=flat-square" alt="Container Ready">
   <img src="https://img.shields.io/badge/License-Apache--2.0-brightgreen?style=flat-square" alt="Apache-2.0 License">
 </p>
@@ -72,22 +72,22 @@ Each workspace selects one of two execution models in `imladris-runner`:
 
 ## Parity with Native Imladris
 
-`imladris-on-web` shares format profiles, chunk parsing, and lossless `.ipynb` round-trip logic with [native Imladris (`v0.42.1`)](https://github.com/Antux912012/imladris), adapted for browser and container execution:
+`imladris-on-web` (`v0.3.0`) reaches full functional parity with [native Imladris (`v0.45.0`)](https://github.com/Antux912012/imladris), adapted for browser and container execution:
 
-| Capability | Native Imladris (`v0.43.2`) | Imladris on Web (`v0.2.0`) |
+| Capability | Native Imladris (`v0.46.0`) | Imladris on Web (`v0.3.0`) |
 | :--- | :--- | :--- |
-| **Workbench Layout** | Focus Mode + 4-Quadrant `RStudioDockGrid` | Focus Mode + 4-Quadrant `react-resizable-panels` |
-| **Document Formats** | `.qmd`, `.Rmd`, `.ipynb`, `.md`, `.tex`, `.R`, `.py`, `.ts`, `.html`, `.rtf`, `.csv`, `.tsv`, `.Rproj`, `.bib` | Shared `FormatProfile` parity (CodeMirror 6 + Yjs CRDT) |
-| **Table Picker** | 8×8 grid (`Ctrl+Alt+T`) for MD, HTML, LaTeX, RTF | 8×8 format-aware popover (Markdown, HTML, LaTeX) |
-| **Live Preview** | WebKitGTK 6.0 + Cairo | Sandboxed `<iframe sandbox="allow-scripts">` (Marked + KaTeX + HTML) |
-| **Execution Kernels** | Host / Flatpak-bridge R, Python, Julia, SQL, Bash | Containerized FastAPI runner (stateful Python + `matplotlib`, R/Bash subprocesses) |
-| **Export &amp; Provenance** | PDF, HTML, ODT, RTF, `.mallorn`, SHA-256 lockfiles | Pandoc (`html`, `pdf`, `docx`, `rtf`, `odt`, `latex`, `revealjs`, `ipynb`), `.mallorn.json`, `.provenance.json` |
-| **AI Copilot (Elrond)** | Local `llama-server`/Ollama + Cloud failover | Local Ollama (`AI_LOCAL_URL`) with `AIR_GAPPED_MODE` enforcement |
-| **Collaboration** | Single-user local buffer | Multi-user Yjs CRDT, presence avatars, inline comments, revision diff/restore |
+| **Workbench Layout** | Focus Mode + 4-Quad / 6-Quad `RStudioDockGrid` + Coding View | Focus Mode + 4-Quad / 6-Quad `react-resizable-panels` |
+| **Document Formats & RTF** | `.qmd`, `.Rmd`, `.ipynb`, `.md`, `.tex`, `.R`, `.py`, `.ts`, `.html`, `.rtf`, `.csv`, `.tsv`, `.Rproj`, `.bib` | Full `FormatProfile` parity + WYSIWYG `.rtf` editor (`RtfEditorPane`) |
+| **Execution Kernels** | R, Python, Julia, SQL, Bash | Containerized FastAPI runner (stateful Python + `matplotlib`, SQLite **SQL**, R/Bash/Julia subprocesses) |
+| **Export & Provenance** | PDF, HTML, DOCX, ODT, ODP, RTF, `.mallorn`, SHA-256 lockfiles | Pandoc (`html`, `pdf`, `docx`, `rtf`, `odt`, `odp`, `latex`, `revealjs`, `ipynb`), `.mallorn.json`, `.provenance.json` |
+| **Qualitative & Cytoscape** | `{.qual}` spans, ALCOA+ SQLite, Blinded Dual-Coding, Kappa/Alpha/Fisher, CX2/GraphML | Full `{.qual}` + ALCOA+ + Blinded Dual-Coding + Kappa/Alpha/Fisher + SVG Graph + CX2/GraphML + CyREST |
+| **Clinical & Bio Studios** | Elbereth, Yavanna, Taniquetil, Arekyer, DataGridViewer | Full Elbereth, Yavanna, Taniquetil, Arekyer + DataGrid (`.csv.gz`, `.vcf`, `.bed`, `.gtf`, DataFrames) |
+| **Authoring & Themes** | Math/Chem, Mermaid Flow, 10 Publisher/Deck Templates, 18 Palettes, Help Hub | Math/Chem (`Ctrl+M`), Mermaid Flow (`Ctrl+Shift+D`), 10 Templates, 18 Palettes + Accents + Sepia, 11-Domain Help Hub (`F1`), Command Palette (`Ctrl+K`) |
+| **AI Copilot (Elrond)** | Local `llama-server`/Ollama + Cloud failover + Direct Edit (`Ctrl+Shift+E`) | Local Ollama + Cloud policy + Direct Editor Writing (`Ctrl+Shift+E`) preserving `#|` options + PHI Lock |
+| **Collaboration** | Local buffer + `.comments.json` | Multi-user Yjs CRDT, presence avatars, line comments + Markdown rebuttal/merge, revision diff/restore |
 
 > **Current Scope &amp; Known Limits:**
 > - The default `services/runner/Dockerfile` bundles Python 3.12 (`numpy`, `pandas`, `matplotlib`) and Pandoc; R, Quarto CLI, and TeXLive/Tectonic must be added to the runner image for full R/Quarto/PDF rendering.
-> - Domain-specific native studios (`Elbereth` Biostatistics, `Arekyer` Galaxy, `Taniquetil` AlphaFold, `Yavanna` Bio-Entity, WYSIWYG `.rtf`, and `DataGridViewer`) are tracked for future web ports.
 > - Default Kubernetes deployment uses `replicas: 1` (`strategy: Recreate`) for SQLite WAL + shared workspace PVC consistency; multi-pod horizontal scaling requires PostgreSQL + Redis.
 
 ---

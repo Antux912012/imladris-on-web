@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -17,11 +18,43 @@ _STREAM_LIMIT = 16 * 1024 * 1024  # 16 MiB to accommodate matplotlib PNG plots
 _IDLE_TTL_SECONDS = 1800.0  # Evict idle kernels after 30 minutes
 
 
+def _split_sql_statements(sql: str) -> list[str]:
+    stmts: list[str] = []
+    buf = ""
+    for line in sql.splitlines():
+        buf += line + "\n"
+        if sqlite3.complete_statement(buf):
+            cleaned = buf.strip()
+            if cleaned:
+                stmts.append(cleaned)
+            buf = ""
+    if buf.strip():
+        stmts.append(buf.strip())
+    return stmts
+
+
+def _format_sql_table(headers: list[str], rows: list[tuple[Any, ...]]) -> str:
+    str_rows = [[("NULL" if v is None else str(v)) for v in r] for r in rows]
+    widths = [len(h) for h in headers]
+    for r in str_rows:
+        for i, cell in enumerate(r):
+            if i < len(widths):
+                widths[i] = max(widths[i], len(cell))
+    header_line = " | ".join(h.ljust(widths[i]) for i, h in enumerate(headers))
+    sep_line = "-+-".join("-" * w for w in widths)
+    body_lines = [
+        " | ".join(cell.ljust(widths[i]) for i, cell in enumerate(r))
+        for r in str_rows
+    ]
+    return "\n".join([header_line, sep_line, *body_lines])
+
+
 class KernelSession:
     def __init__(self, key: str, workspace_dir: Path) -> None:
         self.key = key
         self.workspace_dir = workspace_dir
         self.proc: asyncio.subprocess.Process | None = None
+        self.sql_conn: sqlite3.Connection | None = None
         self.lock = asyncio.Lock()
         self.last_env: list[dict[str, Any]] = []
         self.last_used = time.monotonic()
@@ -66,6 +99,12 @@ class KernelSession:
             if self.proc is not None:
                 await self._terminate_proc(self.proc)
             self.proc = None
+            if self.sql_conn is not None:
+                try:
+                    self.sql_conn.close()
+                except Exception:
+                    pass
+                self.sql_conn = None
             self.last_env = []
             self.last_used = time.monotonic()
 
@@ -128,6 +167,88 @@ class KernelSession:
             self.last_env = result.get("env", [])
             result["durationMs"] = int((time.monotonic() - started) * 1000)
             return result
+
+    async def inspect_python_dataframe(
+        self,
+        var_name: str,
+        row_offset: int = 0,
+        row_limit: int = 100,
+        col_offset: int = 0,
+        col_limit: int = 50,
+        sort_by: str | None = None,
+        sort_dir: str = "asc",
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        self.last_used = time.monotonic()
+        async with self.lock:
+            if self.proc is None or self.proc.returncode is not None:
+                return {"ok": False, "error": "No active Python session for this workspace"}
+            assert self.proc.stdin is not None and self.proc.stdout is not None
+            req: dict[str, Any] = {
+                "op": "inspect",
+                "varName": var_name,
+                "rowOffset": row_offset,
+                "rowLimit": row_limit,
+                "colOffset": col_offset,
+                "colLimit": col_limit,
+                "sortDir": sort_dir,
+            }
+            if sort_by:
+                req["sortBy"] = sort_by
+            if search:
+                req["search"] = search
+            self.proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
+            await self.proc.stdin.drain()
+            raw_line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=15.0)
+            if not raw_line:
+                return {"ok": False, "error": "Python worker terminated during inspection"}
+            return json.loads(raw_line.decode("utf-8"))
+
+    async def execute_sql(self, code: str, timeout_ms: int) -> dict[str, Any]:
+        started = time.monotonic()
+        self.last_used = started
+        async with self.lock:
+            if self.sql_conn is None:
+                self.sql_conn = sqlite3.connect(":memory:", check_same_thread=False)
+
+            conn = self.sql_conn
+
+            def _run_sql() -> tuple[bool, str, str]:
+                outputs: list[str] = []
+                try:
+                    cur = conn.cursor()
+                    stmts = _split_sql_statements(code)
+                    for stmt in stmts:
+                        cur.execute(stmt)
+                        if cur.description:
+                            headers = [d[0] for d in cur.description]
+                            rows = cur.fetchall()
+                            outputs.append(_format_sql_table(headers, rows))
+                            outputs.append(f"({len(rows)} row{'s' if len(rows) != 1 else ''})")
+                        elif cur.rowcount >= 0:
+                            outputs.append(f"OK ({cur.rowcount} rows affected)")
+                    conn.commit()
+                    return True, "\n".join(outputs) + ("\n" if outputs else ""), ""
+                except Exception as exc:
+                    return False, "\n".join(outputs), str(exc)
+
+            try:
+                ok, stdout, stderr = await asyncio.wait_for(
+                    asyncio.to_thread(_run_sql), timeout=max(0.1, timeout_ms / 1000.0)
+                )
+            except asyncio.TimeoutError:
+                ok = False
+                stdout = ""
+                stderr = f"SQL execution timed out after {timeout_ms} ms"
+
+            return {
+                "ok": ok,
+                "stdout": stdout,
+                "stderr": stderr,
+                "plots": [],
+                "env": self.last_env,
+                "durationMs": int((time.monotonic() - started) * 1000),
+            }
 
     async def execute_shell(
         self, engine: str, code: str, timeout_ms: int

@@ -293,3 +293,54 @@ export const computeJobs = sqliteTable("compute_jobs", {
   submittedAt: integer("submitted_at").notNull(),
   completedAt: integer("completed_at"),
 });
+
+export const qualCodes = sqliteTable("qual_codes", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  color: text("color").notNull().default("#88C0D0"),
+  domain: text("domain").notNull().default("general"),
+  parentId: text("parent_id"),
+  description: text("description").notNull().default(""),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const qualSegments = sqliteTable("qual_segments", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  docPath: text("doc_path").notNull(),
+  lineStart: integer("line_start").notNull().default(1),
+  lineEnd: integer("line_end").notNull().default(1),
+  excerpt: text("excerpt").notNull(),
+  codeId: text("code_id").notNull(),
+  domain: text("domain").notNull().default("general"),
+  coderId: text("coder_id").notNull().default(""),
+  valence: text("valence").notNull().default(""),
+  entityId: text("entity_id"),
+  confidence: text("confidence"),
+  citationKey: text("citation_key"),
+  sourceUri: text("source_uri"),
+  sdvHash: text("sdv_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const qualAuditLog = sqliteTable("qual_audit_log", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  timestampUtc: text("timestamp_utc").notNull(),
+  userId: text("user_id").notNull(),
+  action: text("action").notNull(),
+  targetTable: text("target_table").notNull(),
+  targetId: text("target_id").notNull(),
+  previousJson: text("previous_json"),
+  newJson: text("new_json"),
+  rationale: text("rationale"),
+  createdAt: integer("created_at").notNull(),
+});

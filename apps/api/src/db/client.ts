@@ -272,6 +272,57 @@ CREATE TABLE IF NOT EXISTS compute_jobs (
   submitted_at INTEGER NOT NULL,
   completed_at INTEGER
 );
+
+CREATE TABLE IF NOT EXISTS qual_codes (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#88C0D0',
+  domain TEXT NOT NULL DEFAULT 'general',
+  parent_id TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qual_segments (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  doc_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL DEFAULT 1,
+  line_end INTEGER NOT NULL DEFAULT 1,
+  excerpt TEXT NOT NULL,
+  code_id TEXT NOT NULL,
+  domain TEXT NOT NULL DEFAULT 'general',
+  coder_id TEXT NOT NULL DEFAULT '',
+  valence TEXT NOT NULL DEFAULT '',
+  entity_id TEXT,
+  confidence TEXT,
+  citation_key TEXT,
+  source_uri TEXT,
+  sdv_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qual_segments_ws_doc
+  ON qual_segments (workspace_id, doc_path);
+
+CREATE TABLE IF NOT EXISTS qual_audit_log (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  timestamp_utc TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_table TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  previous_json TEXT,
+  new_json TEXT,
+  rationale TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qual_audit_ws_created
+  ON qual_audit_log (workspace_id, created_at DESC);
 `;
 
 const POSTGRES_DDL = `
@@ -518,6 +569,57 @@ CREATE TABLE IF NOT EXISTS compute_jobs (
   submitted_at BIGINT NOT NULL,
   completed_at BIGINT
 );
+
+CREATE TABLE IF NOT EXISTS qual_codes (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '#88C0D0',
+  domain TEXT NOT NULL DEFAULT 'general',
+  parent_id TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS qual_segments (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  doc_path TEXT NOT NULL,
+  line_start INTEGER NOT NULL DEFAULT 1,
+  line_end INTEGER NOT NULL DEFAULT 1,
+  excerpt TEXT NOT NULL,
+  code_id TEXT NOT NULL,
+  domain TEXT NOT NULL DEFAULT 'general',
+  coder_id TEXT NOT NULL DEFAULT '',
+  valence TEXT NOT NULL DEFAULT '',
+  entity_id TEXT,
+  confidence TEXT,
+  citation_key TEXT,
+  source_uri TEXT,
+  sdv_hash TEXT NOT NULL,
+  created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qual_segments_ws_doc
+  ON qual_segments (workspace_id, doc_path);
+
+CREATE TABLE IF NOT EXISTS qual_audit_log (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  timestamp_utc TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_table TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  previous_json TEXT,
+  new_json TEXT,
+  rationale TEXT,
+  created_at BIGINT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_qual_audit_ws_created
+  ON qual_audit_log (workspace_id, created_at DESC);
 `;
 
 function normalizeParams(params: unknown[]): SQLInputValue[] {

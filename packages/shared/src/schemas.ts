@@ -130,7 +130,7 @@ export const DepartmentSchema = z.object({
 });
 export type Department = z.infer<typeof DepartmentSchema>;
 
-export const ExecuteEngineSchema = z.enum(["r", "python", "bash", "julia"]);
+export const ExecuteEngineSchema = z.enum(["r", "python", "bash", "julia", "sql"]);
 export type ExecuteEngine = z.infer<typeof ExecuteEngineSchema>;
 
 export const ComputeJobSchema = z.object({

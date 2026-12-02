@@ -21,6 +21,11 @@
   --danger: #c01c28;
   --font-sans: "Cantarell", "Inter", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", "Source Code Pro", ui-monospace, monospace;
+  --editor-font-size: 13.5px;
+}
+
+[data-sepia="true"] {
+  filter: sepia(0.22) contrast(0.96) brightness(0.98);
 }
 
 [data-theme="light"] {
@@ -120,7 +125,7 @@ h1, h2, h3 {
 .cm-editor {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: var(--editor-font-size, 13.5px);
   background-color: var(--bg-surface);
   color: var(--fg-primary);
 }

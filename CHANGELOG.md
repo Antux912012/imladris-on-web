@@ -2,6 +2,29 @@
 
 All notable changes to **Imladris on Web** are documented in this file.
 
+## [0.3.0] - 2026-12-02
+
+### Added
+- **Full Native Imladris (`v0.45.0`) Functional Parity**:
+  - **Qualitative Analysis & Cytoscape Studio**: Plain-text `{.qual}` spans, SQLite/PostgreSQL `qual_codes`/`qual_segments`/`qual_audit_log`, SHA-256 Source Data Verification (SDV), immutable ALCOA+ audit log, Blinded Dual-Coding mode, Evidence Matrix (CSV/TSV/Quarto export), Cohen's Kappa, Fleiss' Kappa, Krippendorff's Alpha, Fisher's Exact enrichment, Thematic Saturation Curve, interactive SVG co-occurrence/bipartite graph, lossless CX2 & GraphML import/export, and local CyREST push.
+  - **Clinical & Bioinformatics Studios**:
+    - **Elbereth (ICH E9 Biostatistics)**: Continuous, Proportions (Casagrande-Pike), and Schoenfeld Survival sample size models, SVG Power Curve, and CDISC ADSL/ADTTE/Cox code generation.
+    - **Yavanna (Bio-Entity & RT-qPCR)**: Oligonucleotide $T_m$/GC%/MW/Reverse-Complement, Livak $2^{-\Delta\Delta C_t}$ qPCR calculator, UniProtKB & multi-species Ensembl (`species:symbol`) resolver.
+    - **Taniquetil (AlphaFold)**: AlphaFold DB lookup, confidence-banded SVG pLDDT plot, and `bio3d`/`biotite` snippet insertion.
+    - **Arekyer (Galaxy Project Bridge)**: Galaxy histories & datasets browser (`usegalaxy.eu`, `usegalaxy.org`, `usegalaxy.org.au`, custom HTTPS) with memory-only API key handling and `httr2`/`pandas` chunk generation.
+  - **Authoring Studios & WYSIWYG RTF**:
+    - **Math & Chemical Reaction Studio (`Ctrl+M`)** with live KaTeX preview and `\ce{...}` presets.
+    - **Bi-directional Mermaid Flow Studio (`Ctrl+Shift+D`)** with draggable SVG node/edge editor.
+    - **Publisher & Presentation Templates**: Top 10 LaTeX publisher templates + 10 citation styles, Beamer/Marp/RevealJS/Quarto/Slidev/Typst decks, `.Rproj` and `.rtf` scaffolding.
+    - **Apple TextEdit-Style WYSIWYG `.rtf` Editor** (`RtfCodec` + `RtfEditorPane`).
+  - **DataGrid, Outline, Themes, Command Palette & Help Hub**:
+    - **DataGrid Viewer**: `.csv`, `.tsv`, `.csv.gz`, `.vcf`, `.bed`, `.gtf`, and live kernel DataFrames (`pandas`, `polars`, `AnnData`, 2D numpy) with 50-column pagination, sort, filter, and column statistics.
+    - **Document Outline Pane**: Live headings, code chunks, `@fig-`/`@tbl-`/`@sec-`/`@eq-` cross-references, and manuscript stats.
+    - **18 Ptyxis / Rewaita Palettes + 9 GNOME Accent Colors + Eye-Friendly Sepia Mode** (`PreferencesModal`).
+    - **Command Palette (`Ctrl+K`)**, **Keyboard Shortcuts (`Ctrl+?`)**, **Onboarding Tour**, and **11-Domain Help Hub (`F1`)**.
+  - **Execution, Citations & AI Upgrades**: Stateful **SQL** engine + **ODP** export in `imladris-runner`; **PubMed PMID** resolution; Markdown rebuttal & `.comments.json` export/merge; **Elrond Direct Editor Writing (`Ctrl+Shift+E`)** preserving `#|` Quarto options + PHI/PII Lock.
+- **Browser Standalone Mode Parity**: Pure `@imladris/shared` fallbacks in `localStore.ts` so all studios work offline/static without a backend server.
+
 ## [0.2.0] - 2026-11-25
 
 ### Added

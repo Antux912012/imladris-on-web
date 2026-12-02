@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI
 from pydantic import BaseModel, Field
 
 from .exporter import export_document
-from .inspector import get_environment_snapshot
+from .inspector import get_environment_snapshot, inspect_dataframe_page
 from .security import get_runner_secret, resolve_workspace_cwd, verify_runner_secret
 from .sessions import SessionManager
 
@@ -32,7 +32,7 @@ app = FastAPI(title="Imladris Runner", version="0.2.0", lifespan=lifespan)
 class ExecutePayload(BaseModel):
     workspaceId: str
     sessionKey: str
-    engine: Literal["python", "r", "bash", "julia"] = "python"
+    engine: Literal["python", "r", "bash", "julia", "sql"] = "python"
     code: str
     timeoutMs: int = Field(default=60000, ge=100, le=300000)
     toolchainId: str | None = None
@@ -48,9 +48,30 @@ class ExportPayload(BaseModel):
     sessionKey: str
     sourcePath: str
     format: Literal[
-        "html", "pdf", "docx", "rtf", "odt", "latex", "revealjs", "ipynb", "mallorn"
+        "html",
+        "pdf",
+        "docx",
+        "rtf",
+        "odt",
+        "odp",
+        "latex",
+        "revealjs",
+        "ipynb",
+        "mallorn",
     ] = "html"
     includeProvenance: bool = True
+
+
+class InspectDataFramePayload(BaseModel):
+    sessionKey: str
+    varName: str
+    rowOffset: int = Field(default=0, ge=0)
+    rowLimit: int = Field(default=100, ge=1, le=1000)
+    colOffset: int = Field(default=0, ge=0)
+    colLimit: int = Field(default=50, ge=1, le=200)
+    sortBy: str | None = None
+    sortDir: Literal["asc", "desc"] = "asc"
+    search: str | None = None
 
 
 @app.get("/health")
@@ -70,6 +91,8 @@ async def execute_code(payload: ExecutePayload) -> dict[str, object]:
     session = sessions.get_or_create(session_key, ws_dir)
     if payload.engine == "python":
         res = await session.execute_python(payload.code, payload.timeoutMs)
+    elif payload.engine == "sql":
+        res = await session.execute_sql(payload.code, payload.timeoutMs)
     else:
         res = await session.execute_shell(payload.engine, payload.code, payload.timeoutMs)
     if payload.toolchainId:
@@ -87,6 +110,22 @@ async def restart_kernel(payload: RestartPayload) -> dict[str, object]:
 async def get_environment(sessionKey: str) -> dict[str, object]:
     session = sessions.get(sessionKey)
     return {"variables": get_environment_snapshot(session)}
+
+
+@app.post("/inspect-dataframe", dependencies=[Depends(verify_runner_secret)])
+async def inspect_dataframe(payload: InspectDataFramePayload) -> dict[str, object]:
+    session = sessions.get(payload.sessionKey)
+    return await inspect_dataframe_page(
+        session=session,
+        var_name=payload.varName,
+        row_offset=payload.rowOffset,
+        row_limit=payload.rowLimit,
+        col_offset=payload.colOffset,
+        col_limit=payload.colLimit,
+        sort_by=payload.sortBy,
+        sort_dir=payload.sortDir,
+        search=payload.search,
+    )
 
 
 @app.post("/export", dependencies=[Depends(verify_runner_secret)])

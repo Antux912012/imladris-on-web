@@ -1,9 +1,25 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
-import { FileText, Folder, FilePlus, FolderPlus, Trash2 } from "lucide-react";
+import { FileText, Folder, FilePlus, FolderPlus, Table2, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useWorkspaceStore } from "../state/workspaceStore";
+
+function isTabularOrBioFile(relPath: string): boolean {
+  const lower = relPath.toLowerCase();
+  return (
+    lower.endsWith(".csv") ||
+    lower.endsWith(".tsv") ||
+    lower.endsWith(".csv.gz") ||
+    lower.endsWith(".tsv.gz") ||
+    lower.endsWith(".vcf") ||
+    lower.endsWith(".vcf.gz") ||
+    lower.endsWith(".bed") ||
+    lower.endsWith(".bed.gz") ||
+    lower.endsWith(".gtf") ||
+    lower.endsWith(".gtf.gz")
+  );
+}
 
 export function FileTreePane() {
   const {
@@ -13,6 +29,7 @@ export function FileTreePane() {
     selectFile,
     setFiles,
     appendConsole,
+    setDataGridTarget,
   } = useWorkspaceStore();
 
   const canEdit =
@@ -131,16 +148,28 @@ export function FileTreePane() {
                 )}
                 <span className="truncate">{item.name}</span>
               </button>
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => handleDelete(item.relPath)}
-                  title="Delete"
-                  className="hidden rounded p-0.5 opacity-70 hover:opacity-100 group-hover:inline-flex"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
-              )}
+              <div className="flex shrink-0 items-center gap-0.5">
+                {!item.isDir && isTabularOrBioFile(item.relPath) && (
+                  <button
+                    type="button"
+                    onClick={() => setDataGridTarget({ kind: "file", path: item.relPath })}
+                    title="Inspect in DataGrid Viewer"
+                    className="rounded p-0.5 opacity-80 hover:opacity-100"
+                  >
+                    <Table2 className="h-3 w-3" />
+                  </button>
+                )}
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(item.relPath)}
+                    title="Delete"
+                    className="hidden rounded p-0.5 opacity-70 hover:opacity-100 group-hover:inline-flex"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
             </div>
           );
         })}

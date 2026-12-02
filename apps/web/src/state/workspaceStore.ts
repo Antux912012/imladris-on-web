@@ -9,6 +9,11 @@ import {
   type WorkbenchMode,
 } from "@imladris/shared";
 import type { FileTreeItem, WorkspaceWithRole } from "../lib/api";
+import {
+  applyAppearanceToDom,
+  loadAppearancePrefs,
+  saveAppearancePrefs,
+} from "../lib/themeEngine";
 
 export interface ConsoleEntry {
   id: string;
@@ -23,8 +28,24 @@ export interface CollabPeer {
   color: string;
 }
 
+export interface EditorSelectionInfo {
+  text: string;
+  from: number;
+  to: number;
+  line: number;
+}
+
 export type GridTopology = "quad4" | "quad6";
 export type MobilePane = "files" | "editor" | "console" | "preview" | "tools";
+export type TopRightTab = "env" | "outline" | "citations" | "comments";
+export type QualTab = "codebook" | "matrix" | "biostats" | "graph" | "audit";
+export type ScientificStudioTab = "elbereth" | "yavanna" | "taniquetil" | "arekyer";
+export type DataGridTarget =
+  | { kind: "file"; path: string }
+  | { kind: "var"; varName: string }
+  | null;
+
+const initialPrefs = loadAppearancePrefs();
 
 interface WorkspaceState {
   user: User | null;
@@ -37,15 +58,24 @@ interface WorkspaceState {
   gridTopology: GridTopology;
   mobilePane: MobilePane;
   theme: "light" | "dark";
+  paletteId: string;
+  accentColor: string;
+  eyeFriendlySepia: boolean;
+  editorFontSize: number;
+  phiLock: boolean;
   consoleEntries: ConsoleEntry[];
   plots: string[];
   envVariables: EnvVariable[];
   activeRightTab: "preview" | "plots" | "ai";
-  activeTopRightTab: "env" | "citations" | "comments";
+  activeTopRightTab: TopRightTab;
   collabPeers: CollabPeer[];
   wsConnected: boolean;
   editorInsertCallback: ((snippet: string) => void) | null;
   editorReplaceCallback: ((content: string) => void) | null;
+  editorGetSelectionCallback: (() => EditorSelectionInfo) | null;
+  editorReplaceSelectionCallback: ((replacement: string) => void) | null;
+  editorJumpToLineCallback: ((line: number) => void) | null;
+  editorGetWordUnderCursorCallback: (() => string) | null;
   showShareModal: boolean;
   showPluginModal: boolean;
   showHistoryModal: boolean;
@@ -55,6 +85,21 @@ interface WorkspaceState {
   showResearchHubModal: boolean;
   showDemoUpgradeModal: boolean;
   demoPromptShownOnce: boolean;
+  showPreferencesModal: boolean;
+  showCommandPaletteModal: boolean;
+  showShortcutsModal: boolean;
+  showOnboardingTourModal: boolean;
+  showQualModal: boolean;
+  qualInitialTab: QualTab;
+  showScientificModal: boolean;
+  scientificInitialTab: ScientificStudioTab;
+  showMathChemModal: boolean;
+  showMermaidModal: boolean;
+  showTemplatesModal: boolean;
+  showHelpHubModal: boolean;
+  helpSearchQuery: string;
+  dataGridTarget: DataGridTarget;
+  elrondDirectEditNonce: number;
 
   setUser: (user: User | null) => void;
   setWorkspaces: (workspaces: WorkspaceWithRole[]) => void;
@@ -66,18 +111,32 @@ interface WorkspaceState {
   setGridTopology: (topology: GridTopology) => void;
   setMobilePane: (pane: MobilePane) => void;
   toggleTheme: () => void;
+  setPaletteId: (paletteId: string) => void;
+  setAccentColor: (accentColor: string) => void;
+  setEyeFriendlySepia: (enabled: boolean) => void;
+  setEditorFontSize: (size: number) => void;
+  setPhiLock: (enabled: boolean) => void;
+  applyStoredAppearance: () => void;
   appendConsole: (kind: ConsoleEntry["kind"], text: string) => void;
   clearConsole: () => void;
   addPlots: (newPlots: string[]) => void;
   setEnvVariables: (vars: EnvVariable[]) => void;
   setActiveRightTab: (tab: WorkspaceState["activeRightTab"]) => void;
-  setActiveTopRightTab: (tab: WorkspaceState["activeTopRightTab"]) => void;
+  setActiveTopRightTab: (tab: TopRightTab) => void;
   setCollabPeers: (peers: CollabPeer[]) => void;
   setWsConnected: (connected: boolean) => void;
   setEditorInsertCallback: (cb: ((snippet: string) => void) | null) => void;
   insertIntoEditor: (snippet: string) => void;
   setEditorReplaceCallback: (cb: ((content: string) => void) | null) => void;
   replaceEditorContent: (content: string) => void;
+  setEditorGetSelectionCallback: (cb: (() => EditorSelectionInfo) | null) => void;
+  getEditorSelection: () => EditorSelectionInfo;
+  setEditorReplaceSelectionCallback: (cb: ((replacement: string) => void) | null) => void;
+  replaceEditorSelection: (replacement: string) => void;
+  setEditorJumpToLineCallback: (cb: ((line: number) => void) | null) => void;
+  jumpToEditorLine: (line: number) => void;
+  setEditorGetWordUnderCursorCallback: (cb: (() => string) | null) => void;
+  getWordUnderCursor: () => string;
   setShowShareModal: (open: boolean) => void;
   setShowPluginModal: (open: boolean) => void;
   setShowHistoryModal: (open: boolean) => void;
@@ -87,6 +146,21 @@ interface WorkspaceState {
   setShowResearchHubModal: (open: boolean) => void;
   setShowDemoUpgradeModal: (open: boolean) => void;
   triggerDemoUpgradePrompt: () => void;
+  setShowPreferencesModal: (open: boolean) => void;
+  setShowCommandPaletteModal: (open: boolean) => void;
+  setShowShortcutsModal: (open: boolean) => void;
+  setShowOnboardingTourModal: (open: boolean) => void;
+  openQualModal: (tab?: QualTab) => void;
+  setShowQualModal: (open: boolean) => void;
+  openScientificModal: (tab?: ScientificStudioTab) => void;
+  setShowScientificModal: (open: boolean) => void;
+  setShowMathChemModal: (open: boolean) => void;
+  setShowMermaidModal: (open: boolean) => void;
+  setShowTemplatesModal: (open: boolean) => void;
+  openHelpHub: (query?: string) => void;
+  setShowHelpHubModal: (open: boolean) => void;
+  setDataGridTarget: (target: DataGridTarget) => void;
+  requestElrondDirectEdit: () => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -101,6 +175,11 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     typeof window !== "undefined" && window.innerWidth >= 1920 ? "quad6" : "quad4",
   mobilePane: "editor",
   theme: "light",
+  paletteId: initialPrefs.paletteId,
+  accentColor: initialPrefs.accentColor,
+  eyeFriendlySepia: initialPrefs.eyeFriendlySepia,
+  editorFontSize: initialPrefs.editorFontSize,
+  phiLock: initialPrefs.phiLock,
   consoleEntries: [],
   plots: [],
   envVariables: [],
@@ -110,6 +189,10 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   wsConnected: false,
   editorInsertCallback: null,
   editorReplaceCallback: null,
+  editorGetSelectionCallback: null,
+  editorReplaceSelectionCallback: null,
+  editorJumpToLineCallback: null,
+  editorGetWordUnderCursorCallback: null,
   showShareModal: false,
   showPluginModal: false,
   showHistoryModal: false,
@@ -117,6 +200,23 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showClassroomModal: false,
   showSignModal: false,
   showResearchHubModal: false,
+  showDemoUpgradeModal: false,
+  demoPromptShownOnce: false,
+  showPreferencesModal: false,
+  showCommandPaletteModal: false,
+  showShortcutsModal: false,
+  showOnboardingTourModal: false,
+  showQualModal: false,
+  qualInitialTab: "codebook",
+  showScientificModal: false,
+  scientificInitialTab: "elbereth",
+  showMathChemModal: false,
+  showMermaidModal: false,
+  showTemplatesModal: false,
+  showHelpHubModal: false,
+  helpSearchQuery: "",
+  dataGridTarget: null,
+  elrondDirectEditNonce: 0,
 
   setUser: (user) => set({ user }),
   setWorkspaces: (workspaces) => set({ workspaces }),
@@ -150,10 +250,97 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   toggleTheme: () =>
     set((s) => {
       const next = s.theme === "light" ? "dark" : "light";
-      document.documentElement.setAttribute("data-theme", next);
-      document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", next);
-      return { theme: next };
+      const nextPaletteId = "adwaita";
+      const prefs = {
+        paletteId: nextPaletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock: s.phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      const effective = applyAppearanceToDom(prefs, next);
+      return { theme: effective, paletteId: nextPaletteId };
     }),
+  setPaletteId: (paletteId) =>
+    set((s) => {
+      const prefs = {
+        paletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock: s.phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      const effective = applyAppearanceToDom(prefs, s.theme);
+      return { paletteId, theme: effective };
+    }),
+  setAccentColor: (accentColor) =>
+    set((s) => {
+      const prefs = {
+        paletteId: s.paletteId,
+        accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock: s.phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      const effective = applyAppearanceToDom(prefs, s.theme);
+      return { accentColor, theme: effective };
+    }),
+  setEyeFriendlySepia: (eyeFriendlySepia) =>
+    set((s) => {
+      const prefs = {
+        paletteId: s.paletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock: s.phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      applyAppearanceToDom(prefs, s.theme);
+      return { eyeFriendlySepia };
+    }),
+  setEditorFontSize: (editorFontSize) =>
+    set((s) => {
+      const clamped = Math.max(10, Math.min(24, editorFontSize));
+      const prefs = {
+        paletteId: s.paletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: clamped,
+        phiLock: s.phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      applyAppearanceToDom(prefs, s.theme);
+      return { editorFontSize: clamped };
+    }),
+  setPhiLock: (phiLock) =>
+    set((s) => {
+      const prefs = {
+        paletteId: s.paletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock,
+      };
+      saveAppearancePrefs(prefs);
+      return { phiLock };
+    }),
+  applyStoredAppearance: () => {
+    const s = get();
+    const effective = applyAppearanceToDom(
+      {
+        paletteId: s.paletteId,
+        accentColor: s.accentColor,
+        eyeFriendlySepia: s.eyeFriendlySepia,
+        editorFontSize: s.editorFontSize,
+        phiLock: s.phiLock,
+      },
+      s.theme
+    );
+    if (effective !== s.theme) set({ theme: effective });
+  },
   appendConsole: (kind, text) =>
     set((s) => ({
       consoleEntries: [
@@ -182,6 +369,31 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     const cb = get().editorReplaceCallback;
     if (cb) cb(content);
   },
+  setEditorGetSelectionCallback: (editorGetSelectionCallback) =>
+    set({ editorGetSelectionCallback }),
+  getEditorSelection: () => {
+    const cb = get().editorGetSelectionCallback;
+    return cb ? cb() : { text: "", from: 0, to: 0, line: 1 };
+  },
+  setEditorReplaceSelectionCallback: (editorReplaceSelectionCallback) =>
+    set({ editorReplaceSelectionCallback }),
+  replaceEditorSelection: (replacement) => {
+    const cb = get().editorReplaceSelectionCallback;
+    if (cb) cb(replacement);
+    else get().insertIntoEditor(replacement);
+  },
+  setEditorJumpToLineCallback: (editorJumpToLineCallback) =>
+    set({ editorJumpToLineCallback }),
+  jumpToEditorLine: (line) => {
+    const cb = get().editorJumpToLineCallback;
+    if (cb) cb(line);
+  },
+  setEditorGetWordUnderCursorCallback: (editorGetWordUnderCursorCallback) =>
+    set({ editorGetWordUnderCursorCallback }),
+  getWordUnderCursor: () => {
+    const cb = get().editorGetWordUnderCursorCallback;
+    return cb ? cb() : "";
+  },
   setShowShareModal: (showShareModal) => set({ showShareModal }),
   setShowPluginModal: (showPluginModal) => set({ showPluginModal }),
   setShowHistoryModal: (showHistoryModal) => set({ showHistoryModal }),
@@ -189,12 +401,35 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowClassroomModal: (showClassroomModal) => set({ showClassroomModal }),
   setShowSignModal: (showSignModal) => set({ showSignModal }),
   setShowResearchHubModal: (showResearchHubModal) => set({ showResearchHubModal }),
-  showDemoUpgradeModal: false,
-  demoPromptShownOnce: false,
   setShowDemoUpgradeModal: (showDemoUpgradeModal) => set({ showDemoUpgradeModal }),
   triggerDemoUpgradePrompt: () => {
     if (!get().demoPromptShownOnce) {
       set({ demoPromptShownOnce: true, showDemoUpgradeModal: true });
     }
   },
+  setShowPreferencesModal: (showPreferencesModal) => set({ showPreferencesModal }),
+  setShowCommandPaletteModal: (showCommandPaletteModal) =>
+    set({ showCommandPaletteModal }),
+  setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
+  setShowOnboardingTourModal: (showOnboardingTourModal) =>
+    set({ showOnboardingTourModal }),
+  openQualModal: (tab = "codebook") =>
+    set({ showQualModal: true, qualInitialTab: tab }),
+  setShowQualModal: (showQualModal) => set({ showQualModal }),
+  openScientificModal: (tab = "elbereth") =>
+    set({ showScientificModal: true, scientificInitialTab: tab }),
+  setShowScientificModal: (showScientificModal) => set({ showScientificModal }),
+  setShowMathChemModal: (showMathChemModal) => set({ showMathChemModal }),
+  setShowMermaidModal: (showMermaidModal) => set({ showMermaidModal }),
+  setShowTemplatesModal: (showTemplatesModal) => set({ showTemplatesModal }),
+  openHelpHub: (query = "") =>
+    set({ showHelpHubModal: true, helpSearchQuery: query }),
+  setShowHelpHubModal: (showHelpHubModal) => set({ showHelpHubModal }),
+  setDataGridTarget: (dataGridTarget) => set({ dataGridTarget }),
+  requestElrondDirectEdit: () =>
+    set((s) => ({
+      activeRightTab: "ai",
+      mobilePane: "tools",
+      elrondDirectEditNonce: s.elrondDirectEditNonce + 1,
+    })),
 }));

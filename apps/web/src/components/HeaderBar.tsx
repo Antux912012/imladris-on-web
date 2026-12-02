@@ -18,6 +18,11 @@ import {
   GraduationCap,
   FileSignature,
   Layers,
+  Search,
+  FlaskConical,
+  Network,
+  HelpCircle,
+  SlidersHorizontal,
 } from "lucide-react";
 import { parseChunks } from "@imladris/shared";
 import { api, isBrowserStandaloneMode } from "../lib/api";
@@ -55,6 +60,11 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
     setShowSignModal,
     setShowResearchHubModal,
     setShowDemoUpgradeModal,
+    setShowCommandPaletteModal,
+    openScientificModal,
+    openQualModal,
+    openHelpHub,
+    setShowPreferencesModal,
   } = useWorkspaceStore();
 
   const [toolchains, setToolchains] = useState<ToolchainProfile[]>([]);
@@ -238,6 +248,37 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
 
         <button
           type="button"
+          onClick={() => setShowCommandPaletteModal(true)}
+          title="Command Palette (Ctrl+K)"
+          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+        >
+          <Search className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">Commands</span>
+          <kbd className="hidden font-mono text-[10px] opacity-65 xl:inline">Ctrl+K</kbd>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openScientificModal("elbereth")}
+          title="Scientific Studios (Elbereth, Yavanna, Taniquetil, Arekyer)"
+          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+        >
+          <FlaskConical className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+          <span className="hidden lg:inline">Studios</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openQualModal("codebook")}
+          title="Qualitative Analysis & Cytoscape Workbench"
+          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+        >
+          <Network className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">Qual</span>
+        </button>
+
+        <button
+          type="button"
           onClick={handleRunAllChunks}
           className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium"
           style={{
@@ -369,6 +410,26 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           className="ui-control rounded-md p-1.5"
         >
           <Puzzle className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openHelpHub("")}
+          title="Help & Documentation Hub (F1)"
+          aria-label="Help Hub"
+          className="ui-control rounded-md p-1.5"
+        >
+          <HelpCircle className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowPreferencesModal(true)}
+          title="Preferences & 18 Color Palettes (Ctrl+,)"
+          aria-label="Preferences"
+          className="ui-control rounded-md p-1.5"
+        >
+          <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>
 
         <button

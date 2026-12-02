@@ -164,3 +164,79 @@ def test_runner_security_stateful_exec_timeout_and_export(
         assert r_big.status_code == 200
         assert r_big.json()["ok"] is True
         assert len(r_big.json()["stdout"].strip()) == 120000
+
+        # SQL engine execution (stateful in-memory SQLite per session)
+        r_sql = client.post(
+            "/execute",
+            headers=headers,
+            json={
+                "workspaceId": "ws-1",
+                "sessionKey": "ws-1:sqltest",
+                "engine": "sql",
+                "code": (
+                    "CREATE TABLE cohort (id INTEGER, arm TEXT, score REAL);"
+                    "INSERT INTO cohort VALUES (1, 'treat', 9.5), (2, 'ctrl', 6.2);"
+                    "SELECT arm, score FROM cohort ORDER BY score DESC;"
+                ),
+            },
+        )
+        assert r_sql.status_code == 200
+        assert r_sql.json()["ok"] is True
+        assert "treat" in r_sql.json()["stdout"]
+        assert "9.5" in r_sql.json()["stdout"]
+
+        # Inspect DataFrame endpoint (works with list-of-dicts and pandas/polars/numpy/AnnData)
+        r_df_setup = client.post(
+            "/execute",
+            headers=headers,
+            json={
+                "workspaceId": "ws-1",
+                "sessionKey": "ws-1:dftest",
+                "engine": "python",
+                "code": (
+                    "cohort_rows = [\n"
+                    "  {'gene': 'TP53', 'log2fc': 2.4, 'padj': 0.001},\n"
+                    "  {'gene': 'BRCA1', 'log2fc': -1.8, 'padj': 0.02},\n"
+                    "  {'gene': 'EGFR', 'log2fc': 3.1, 'padj': 0.0001},\n"
+                    "]\n"
+                ),
+            },
+        )
+        assert r_df_setup.status_code == 200
+        assert r_df_setup.json()["ok"] is True
+
+        r_inspect = client.post(
+            "/inspect-dataframe",
+            headers=headers,
+            json={
+                "sessionKey": "ws-1:dftest",
+                "varName": "cohort_rows",
+                "sortBy": "log2fc",
+                "sortDir": "desc",
+                "rowLimit": 2,
+            },
+        )
+        assert r_inspect.status_code == 200
+        page = r_inspect.json()
+        assert page["format"] == "dataframe"
+        assert page["columns"] == ["gene", "log2fc", "padj"]
+        assert page["totalRows"] == 3
+        assert len(page["rows"]) == 2
+        assert page["rows"][0][0] == "EGFR"
+
+        # ODP presentation export
+        (ws_dir / "deck.md").write_text("# Slide 1\n\nIntro\n\n---\n\n# Slide 2\n\nResults\n", encoding="utf-8")
+        exp_odp = client.post(
+            "/export",
+            headers=headers,
+            json={
+                "workspaceId": "ws-1",
+                "sessionKey": "ws-1:shared",
+                "sourcePath": "deck.md",
+                "format": "odp",
+                "includeProvenance": True,
+            },
+        )
+        assert exp_odp.status_code == 200
+        assert exp_odp.json()["outputRelPath"] == ".imladris_exports/deck.odp"
+        assert (ws_dir / ".imladris_exports/deck.odp").is_file()

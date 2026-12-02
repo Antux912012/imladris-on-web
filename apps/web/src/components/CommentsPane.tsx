@@ -1,20 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, MessageSquarePlus, RotateCcw, Send, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Download,
+  FileText,
+  MessageSquarePlus,
+  RotateCcw,
+  Send,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import type { CommentThread } from "@imladris/shared";
 import { api } from "../lib/api";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
+function downloadBlob(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function CommentsPane() {
-  const { activeWorkspace, activeFilePath, docContent, user } = useWorkspaceStore();
+  const { activeWorkspace, activeFilePath, docContent, user, appendConsole } =
+    useWorkspaceStore();
   const [threads, setThreads] = useState<CommentThread[]>([]);
   const [anchorLine, setAnchorLine] = useState(1);
   const [newBody, setNewBody] = useState("");
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const [showResolved, setShowResolved] = useState(false);
+  const importRef = useRef<HTMLInputElement | null>(null);
 
   const canComment =
     activeWorkspace?.role === "OWNER" ||
@@ -92,26 +114,145 @@ export function CommentsPane() {
     }
   }
 
+  async function handleExportRebuttal() {
+    if (!activeWorkspace || !activeFilePath) return;
+    try {
+      const res = await api.getCommentsRebuttal(activeWorkspace.id, activeFilePath);
+      const base = (activeFilePath.split("/").pop() ?? "manuscript").replace(/\.[^.]+$/, "");
+      downloadBlob(`${base}_rebuttal.md`, res.markdown, "text/markdown;charset=utf-8");
+      setStatus(`Exported Markdown rebuttal (${res.openCount} open, ${res.resolvedCount} resolved).`);
+      appendConsole("info", `Exported reviewer rebuttal for ${activeFilePath}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export rebuttal");
+    }
+  }
+
+  async function handleExportJson() {
+    if (!activeWorkspace || !activeFilePath) return;
+    try {
+      const res = await api.exportCommentsJson(activeWorkspace.id, activeFilePath);
+      const base = (activeFilePath.split("/").pop() ?? "manuscript").replace(/\.[^.]+$/, "");
+      downloadBlob(
+        `${base}.comments.json`,
+        JSON.stringify(res, null, 2),
+        "application/json;charset=utf-8"
+      );
+      setStatus(`Exported ${res.threads.length} thread(s) to ${base}.comments.json.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to export .comments.json");
+    }
+  }
+
+  async function handleImportJson(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file || !activeWorkspace || !activeFilePath) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as {
+        threads?: Array<{
+          id?: string;
+          anchorLine: number;
+          anchorQuote: string;
+          resolved?: boolean;
+          messages: Array<{
+            authorName?: string;
+            authorColor?: string;
+            body: string;
+            createdAt?: number;
+          }>;
+        }>;
+      };
+      if (!Array.isArray(parsed.threads)) {
+        throw new Error("Invalid .comments.json file (missing threads array)");
+      }
+      const res = await api.mergeComments(activeWorkspace.id, {
+        path: activeFilePath,
+        threads: parsed.threads,
+      });
+      setStatus(
+        `Merged ${res.mergedThreads} thread(s), ${res.mergedMessages} message(s) (${res.skipped} skipped).`
+      );
+      await loadComments();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to import/merge comments");
+    } finally {
+      e.target.value = "";
+    }
+  }
+
   const visibleThreads = threads.filter((t) => showResolved || !t.resolved);
 
   return (
     <div className="flex h-full flex-col overflow-hidden text-xs">
       <div
-        className="flex items-center justify-between px-2.5 py-1.5"
+        className="flex flex-wrap items-center justify-between gap-1 px-2.5 py-1.5"
         style={{ borderBottom: "1px solid var(--border-subtle)" }}
       >
         <span className="font-medium" style={{ color: "var(--fg-muted)" }}>
-          Article Comments ({threads.filter((t) => !t.resolved).length} open)
+          Comments ({threads.filter((t) => !t.resolved).length} open)
         </span>
-        <label className="flex cursor-pointer items-center gap-1 text-[11px]">
-          <input
-            type="checkbox"
-            checked={showResolved}
-            onChange={(e) => setShowResolved(e.target.checked)}
-          />
-          Show resolved
-        </label>
+        <div className="flex items-center gap-1.5">
+          {activeFilePath && (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleExportRebuttal()}
+                title="Export Point-by-Point Markdown Rebuttal (.md)"
+                className="ui-hover flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+              >
+                <FileText className="h-3 w-3" /> Rebuttal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportJson()}
+                title="Export .comments.json"
+                className="ui-hover flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+              >
+                <Download className="h-3 w-3" /> JSON
+              </button>
+              {canComment && (
+                <>
+                  <input
+                    ref={importRef}
+                    type="file"
+                    accept=".json"
+                    onChange={(e) => void handleImportJson(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => importRef.current?.click()}
+                    title="Import & Merge .comments.json"
+                    className="ui-hover flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px]"
+                  >
+                    <Upload className="h-3 w-3" /> Merge
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          <label className="flex cursor-pointer items-center gap-1 text-[10px]">
+            <input
+              type="checkbox"
+              checked={showResolved}
+              onChange={(e) => setShowResolved(e.target.checked)}
+            />
+            Resolved
+          </label>
+        </div>
       </div>
+
+      {status && (
+        <div
+          className="px-2.5 py-1 text-[10px]"
+          style={{
+            color: "var(--success)",
+            borderBottom: "1px solid var(--border-subtle)",
+          }}
+        >
+          {status}
+        </div>
+      )}
 
       {canComment && activeFilePath && (
         <form

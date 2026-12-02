@@ -30,6 +30,10 @@ export function CollabEditor() {
     setWsConnected,
     setEditorInsertCallback,
     setEditorReplaceCallback,
+    setEditorGetSelectionCallback,
+    setEditorReplaceSelectionCallback,
+    setEditorJumpToLineCallback,
+    setEditorGetWordUnderCursorCallback,
   } = useWorkspaceStore();
 
   useEffect(() => {
@@ -79,6 +83,79 @@ export function CollabEditor() {
 
     const langExt = activeFilePath.endsWith(".py") ? python() : markdown();
 
+    const rShortcutKeymap = keymap.of([
+      {
+        key: "Alt--",
+        run: (v) => {
+          if (readOnly) return false;
+          const sel = v.state.selection.main;
+          v.dispatch({
+            changes: { from: sel.from, to: sel.to, insert: " <- " },
+            selection: { anchor: sel.from + 4 },
+          });
+          return true;
+        },
+      },
+      {
+        key: "Mod-Shift-m",
+        run: (v) => {
+          if (readOnly) return false;
+          const sel = v.state.selection.main;
+          v.dispatch({
+            changes: { from: sel.from, to: sel.to, insert: " |> " },
+            selection: { anchor: sel.from + 4 },
+          });
+          return true;
+        },
+      },
+    ]);
+
+    const registerViewHelpers = (view: EditorView) => {
+      setEditorGetSelectionCallback(() => {
+        const sel = view.state.selection.main;
+        const line = view.state.doc.lineAt(sel.from).number;
+        return {
+          text: view.state.sliceDoc(sel.from, sel.to),
+          from: sel.from,
+          to: sel.to,
+          line,
+        };
+      });
+      setEditorReplaceSelectionCallback((replacement: string) => {
+        if (readOnly) return;
+        const sel = view.state.selection.main;
+        view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: replacement },
+        });
+        view.focus();
+      });
+      setEditorJumpToLineCallback((lineNum: number) => {
+        const clamped = Math.max(1, Math.min(lineNum, view.state.doc.lines));
+        const info = view.state.doc.line(clamped);
+        view.dispatch({
+          selection: { anchor: info.from },
+          effects: EditorView.scrollIntoView(info.from, { y: "center" }),
+        });
+        view.focus();
+      });
+      setEditorGetWordUnderCursorCallback(() => {
+        const sel = view.state.selection.main;
+        if (sel.to > sel.from) {
+          return view.state.sliceDoc(sel.from, sel.to).trim();
+        }
+        const wordRange = view.state.wordAt(sel.head);
+        if (!wordRange) return "";
+        return view.state.sliceDoc(wordRange.from, wordRange.to).trim();
+      });
+    };
+
+    const clearViewHelpers = () => {
+      setEditorGetSelectionCallback(null);
+      setEditorReplaceSelectionCallback(null);
+      setEditorJumpToLineCallback(null);
+      setEditorGetWordUnderCursorCallback(null);
+    };
+
     if (standalone) {
       let promptTimer: number | null = null;
       const initialDoc = localStandaloneApi.readFile(
@@ -90,6 +167,7 @@ export function CollabEditor() {
         extensions: [
           lineNumbers(),
           history(),
+          rShortcutKeymap,
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           langExt,
           autocompletion({ override: [completionSource] }),
@@ -133,10 +211,13 @@ export function CollabEditor() {
         setDocContent(content);
       });
 
+      registerViewHelpers(view);
+
       return () => {
         if (promptTimer !== null) window.clearTimeout(promptTimer);
         setEditorInsertCallback(null);
         setEditorReplaceCallback(null);
+        clearViewHelpers();
         view.destroy();
         viewRef.current = null;
       };
@@ -193,6 +274,7 @@ export function CollabEditor() {
       extensions: [
         lineNumbers(),
         history(),
+        rShortcutKeymap,
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         langExt,
         autocompletion({ override: [completionSource] }),
@@ -228,9 +310,12 @@ export function CollabEditor() {
       setDocContent(content);
     });
 
+    registerViewHelpers(view);
+
     return () => {
       setEditorInsertCallback(null);
       setEditorReplaceCallback(null);
+      clearViewHelpers();
       setCollabPeers([]);
       setWsConnected(false);
       view.destroy();
@@ -248,6 +333,10 @@ export function CollabEditor() {
     setWsConnected,
     setEditorInsertCallback,
     setEditorReplaceCallback,
+    setEditorGetSelectionCallback,
+    setEditorReplaceSelectionCallback,
+    setEditorJumpToLineCallback,
+    setEditorGetWordUnderCursorCallback,
   ]);
 
   if (!activeFilePath) {
