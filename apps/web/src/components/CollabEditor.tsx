@@ -13,8 +13,8 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { yCollab } from "y-codemirror.next";
 import * as Y from "yjs";
 import { queryCompletions } from "@imladris/shared";
-import { getConfiguredServerUrl, isBrowserStandaloneMode } from "../lib/api";
-import { localStandaloneApi } from "../lib/localStore";
+import { api, getConfiguredServerUrl, isBrowserStandaloneMode } from "../lib/api";
+import { isGitHubWorkspaceId } from "../lib/githubStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
 export function CollabEditor() {
@@ -41,6 +41,7 @@ export function CollabEditor() {
     if (!host || !activeWorkspace || !activeFilePath || !user) return;
 
     const standalone = isBrowserStandaloneMode();
+    const isGitHubWs = isGitHubWorkspaceId(activeWorkspace.id);
     const readOnly =
       activeWorkspace.role === "VIEWER" || activeWorkspace.role === "REVIEWER";
 
@@ -156,69 +157,87 @@ export function CollabEditor() {
       setEditorGetWordUnderCursorCallback(null);
     };
 
-    if (standalone) {
+    if (standalone || isGitHubWs) {
       let promptTimer: number | null = null;
-      const initialDoc = localStandaloneApi.readFile(
-        activeWorkspace.id,
-        activeFilePath
-      );
-      const state = EditorState.create({
-        doc: initialDoc,
-        extensions: [
-          lineNumbers(),
-          history(),
-          rShortcutKeymap,
-          keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
-          langExt,
-          autocompletion({ override: [completionSource] }),
-          EditorState.readOnly.of(readOnly),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) {
-              const nextText = update.state.doc.toString();
-              setDocContent(nextText);
-              localStandaloneApi.writeFile(activeWorkspace.id, {
-                path: activeFilePath,
-                content: nextText,
-              });
-              if (promptTimer !== null) window.clearTimeout(promptTimer);
-              promptTimer = window.setTimeout(() => {
-                useWorkspaceStore.getState().triggerDemoUpgradePrompt();
-              }, 1200);
-            }
-          }),
-        ],
-      });
+      let cancelled = false;
+      let activeView: EditorView | null = null;
 
-      const view = new EditorView({ state, parent: host });
-      viewRef.current = view;
-      setDocContent(initialDoc);
-      setWsConnected(false);
+      const mountClientEditor = async () => {
+        let initialDoc = "";
+        try {
+          const res = await api.readFile(activeWorkspace.id, activeFilePath);
+          initialDoc = res.content;
+        } catch {
+          initialDoc = "";
+        }
+        if (cancelled) return;
 
-      setEditorInsertCallback((snippet: string) => {
-        if (readOnly) return;
-        const sel = view.state.selection.main;
-        view.dispatch({
-          changes: { from: sel.from, to: sel.to, insert: snippet },
+        const state = EditorState.create({
+          doc: initialDoc,
+          extensions: [
+            lineNumbers(),
+            history(),
+            rShortcutKeymap,
+            keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+            langExt,
+            autocompletion({ override: [completionSource] }),
+            EditorState.readOnly.of(readOnly),
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) {
+                const nextText = update.state.doc.toString();
+                setDocContent(nextText);
+                void api.writeFile(activeWorkspace.id, {
+                  path: activeFilePath,
+                  content: nextText,
+                });
+                if (standalone) {
+                  if (promptTimer !== null) window.clearTimeout(promptTimer);
+                  promptTimer = window.setTimeout(() => {
+                    useWorkspaceStore.getState().triggerDemoUpgradePrompt();
+                  }, 1200);
+                }
+              }
+            }),
+          ],
         });
-        view.focus();
-      });
 
-      setEditorReplaceCallback((content: string) => {
-        if (readOnly) return;
-        view.dispatch({
-          changes: { from: 0, to: view.state.doc.length, insert: content },
+        const view = new EditorView({ state, parent: host });
+        activeView = view;
+        viewRef.current = view;
+        setDocContent(initialDoc);
+        setWsConnected(false);
+
+        setEditorInsertCallback((snippet: string) => {
+          if (readOnly) return;
+          const sel = view.state.selection.main;
+          view.dispatch({
+            changes: { from: sel.from, to: sel.to, insert: snippet },
+          });
+          view.focus();
         });
-        setDocContent(content);
-      });
 
-      registerViewHelpers(view);
+        setEditorReplaceCallback((content: string) => {
+          if (readOnly) return;
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: content },
+          });
+          setDocContent(content);
+        });
+
+        registerViewHelpers(view);
+      };
+
+      void mountClientEditor();
 
       return () => {
+        cancelled = true;
         if (promptTimer !== null) window.clearTimeout(promptTimer);
         setEditorInsertCallback(null);
         setEditorReplaceCallback(null);
         clearViewHelpers();
-        view.destroy();
+        if (activeView) {
+          activeView.destroy();
+        }
         viewRef.current = null;
       };
     }

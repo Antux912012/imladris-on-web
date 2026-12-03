@@ -97,6 +97,7 @@ interface WorkspaceState {
   showMermaidModal: boolean;
   showTemplatesModal: boolean;
   showHelpHubModal: boolean;
+  showGitHubModal: boolean;
   helpSearchQuery: string;
   dataGridTarget: DataGridTarget;
   elrondDirectEditNonce: number;
@@ -143,6 +144,7 @@ interface WorkspaceState {
   setShowAdminModal: (open: boolean) => void;
   setShowClassroomModal: (open: boolean) => void;
   setShowSignModal: (open: boolean) => void;
+  setShowGitHubModal: (open: boolean) => void;
   setShowResearchHubModal: (open: boolean) => void;
   setShowDemoUpgradeModal: (open: boolean) => void;
   triggerDemoUpgradePrompt: () => void;
@@ -214,6 +216,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   showMermaidModal: false,
   showTemplatesModal: false,
   showHelpHubModal: false,
+  showGitHubModal: false,
   helpSearchQuery: "",
   dataGridTarget: null,
   elrondDirectEditNonce: 0,
@@ -400,6 +403,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   setShowAdminModal: (showAdminModal) => set({ showAdminModal }),
   setShowClassroomModal: (showClassroomModal) => set({ showClassroomModal }),
   setShowSignModal: (showSignModal) => set({ showSignModal }),
+  setShowGitHubModal: (showGitHubModal) => set({ showGitHubModal }),
   setShowResearchHubModal: (showResearchHubModal) => set({ showResearchHubModal }),
   setShowDemoUpgradeModal: (showDemoUpgradeModal) => set({ showDemoUpgradeModal }),
   triggerDemoUpgradePrompt: () => {

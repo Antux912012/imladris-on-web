@@ -3,7 +3,7 @@
 
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import type { User } from "@imladris/shared";
-import { api, getConfiguredServerUrl, isBrowserStandaloneMode } from "./lib/api";
+import { api, getConfiguredServerUrl, isClientOnlyMode } from "./lib/api";
 import { useWorkspaceStore } from "./state/workspaceStore";
 import { AuthGate } from "./components/AuthGate";
 import { HeaderBar } from "./components/HeaderBar";
@@ -108,6 +108,11 @@ const HelpHubModal = lazy(() =>
 const DataGridModal = lazy(() =>
   import("./components/DataGridModal").then((m) => ({
     default: m.DataGridModal,
+  }))
+);
+const GitHubRepoModal = lazy(() =>
+  import("./components/GitHubRepoModal").then((m) => ({
+    default: m.GitHubRepoModal,
   }))
 );
 
@@ -244,7 +249,7 @@ export function App() {
         if (!cancelled) setEnvVariables([]);
       });
 
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return () => {
         cancelled = true;
       };
@@ -369,6 +374,7 @@ export function App() {
         <TemplatesModal />
         <HelpHubModal />
         <DataGridModal />
+        <GitHubRepoModal onWorkspaceChanged={loadWorkspaces} />
       </Suspense>
       <DemoUpgradeModal />
     </div>

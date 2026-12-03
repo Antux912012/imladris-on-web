@@ -23,6 +23,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <p align="center">
   <strong><a href="#quick-start">Quick Start</a></strong> ·
+  <strong><a href="#self-host-on-your-own-github-fork">GitHub Fork &amp; Pages</a></strong> ·
   <strong><a href="#collaboration--review-workflow">Collaboration &amp; Review</a></strong> ·
   <strong><a href="#parity-with-native-imladris">Parity Matrix</a></strong> ·
   <strong><a href="#architecture--security-boundary">Architecture</a></strong> ·
@@ -110,6 +111,28 @@ Caddy 2 Reverse Proxy (imladris-edge)
 - **Filesystem confinement**: `resolveSafeWorkspacePath` normalizes relative paths and canonicalizes ancestors with `realpathSync` to block path and symlink traversal.
 - **Production fail-fast**: `IMLADRIS_MODE=vps` refuses to start with placeholder `JWT_SECRET` or `RUNNER_SHARED_SECRET` values.
 - **Air-gapped &amp; lab controls**: `REGISTRATION_MODE=invite|closed`, `ALLOWED_EMAIL_DOMAINS`, and `AIR_GAPPED_MODE=true` (blocks external DOI/arXiv and cloud AI requests).
+
+---
+
+## Self-Host on Your Own GitHub Fork
+
+Any user can fork **Imladris on Web**, host it for free on **GitHub Pages**, sign in with their GitHub account, and edit/commit manuscripts directly to their fork or any GitHub repository:
+
+1. **Fork this repository** on GitHub (`Fork` button in the top-right).
+2. **Enable GitHub Pages**:
+   - Open your fork's **Settings → Pages**.
+   - Under **Build and deployment → Source**, select **GitHub Actions**.
+3. **Run or trigger deployment**:
+   - The included [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml) workflow automatically builds on every push to `main` (or manually via **Actions → Deploy Imladris on Web to GitHub Pages → Run workflow**).
+   - It automatically detects your fork's base path (`/<repo-name>/`, or `/` for `<user>.github.io` repos) and deploys to `https://<your-username>.github.io/<repo-name>/`.
+4. **Optional repository variables** (**Settings → Secrets and variables → Actions → Variables**):
+   - `VITE_GITHUB_CLIENT_ID` — Optional GitHub OAuth App Client ID for Device Flow sign-in.
+   - `VITE_API_URL` — Optional URL of your self-hosted `imladris-api` backend (for live R/Python execution & Yjs CRDT collaboration).
+   - `VITE_BASE_PATH` — Optional override if serving from a custom domain (e.g., `/`).
+5. **Sign in with GitHub & work on your fork**:
+   - Open your deployed GitHub Pages URL (`https://<your-username>.github.io/<repo-name>/`).
+   - Click **Connect GitHub** in the top bar (or **Sign in with GitHub** on the sign-in screen) and paste a GitHub Personal Access Token (`repo`, `read:user` scopes) or use OAuth Device Flow.
+   - Select your fork (or any repository/branch) in **GitHub Repos**, edit `.qmd`/`.md`/`.py`/`.R`/`.csv` files, and click **Commit** in the header to push changes directly back to GitHub.
 
 ---
 

@@ -28,11 +28,33 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @imladris/shared build
+
+      - name: Detect GitHub Pages base path
+        id: base-path
+        env:
+          VAR_BASE_PATH: ${{ vars.VITE_BASE_PATH }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          if [ -n "$VAR_BASE_PATH" ]; then
+            BASE="$VAR_BASE_PATH"
+          elif [ "$REPO_NAME" = "${REPO_OWNER}.github.io" ]; then
+            BASE="/"
+          else
+            BASE="/${REPO_NAME}/"
+          fi
+          echo "base_path=$BASE" >> "$GITHUB_OUTPUT"
+
       - name: Build web bundle for GitHub Pages
         env:
-          VITE_BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_BASE_PATH: ${{ steps.base-path.outputs.base_path }}
+          VITE_GITHUB_CLIENT_ID: ${{ vars.VITE_GITHUB_CLIENT_ID }}
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
         run: pnpm --filter @imladris/web build
-      - run: cp apps/web/dist/index.html apps/web/dist/404.html
+
+      - name: Add SPA fallback for GitHub Pages
+        run: cp apps/web/dist/index.html apps/web/dist/404.html
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: apps/web/dist

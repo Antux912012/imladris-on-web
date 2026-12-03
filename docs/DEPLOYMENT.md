@@ -60,3 +60,15 @@ For enterprise and bioinformatics cluster deployments requiring horizontal scali
 kubectl apply -f deploy/k8s/namespace.yaml
 kubectl apply -f deploy/k8s/ha-overlay.yaml
 ```
+
+## 4. GitHub Pages (Fork & Deploy)
+
+You can run the Imladris on Web frontend directly from your own GitHub fork with zero server infrastructure:
+
+1. Fork the repository and go to **Settings → Pages → Source → GitHub Actions**.
+2. Push to `main` or run **Deploy Imladris on Web to GitHub Pages** (`.github/workflows/deploy-pages.yml`) from the **Actions** tab.
+3. Optional **Actions Variables** (`Settings → Secrets and variables → Actions → Variables`):
+   - `VITE_GITHUB_CLIENT_ID`: GitHub OAuth App Client ID (for Device Flow).
+   - `VITE_API_URL`: Base URL of a self-hosted `imladris-api` server if you want the GitHub Pages frontend to connect to your remote execution & CRDT backend.
+   - `VITE_BASE_PATH`: Override the auto-detected `/<repo-name>/` base path when using a custom domain.
+4. Open `https://<your-username>.github.io/<repo-name>/`, click **Connect GitHub**, sign in with a GitHub Personal Access Token (`repo`, `read:user`), and open or commit to any repository directly from the browser.

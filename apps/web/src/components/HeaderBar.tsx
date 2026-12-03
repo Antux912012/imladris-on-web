@@ -23,9 +23,18 @@ import {
   Network,
   HelpCircle,
   SlidersHorizontal,
+  FolderGit2,
+  UploadCloud,
+  RefreshCw,
 } from "lucide-react";
 import { parseChunks } from "@imladris/shared";
-import { api, isBrowserStandaloneMode } from "../lib/api";
+import { api, isClientOnlyMode } from "../lib/api";
+import {
+  githubStore,
+  isGitHubMode,
+  isGitHubWorkspaceId,
+  subscribeGitHubStore,
+} from "../lib/githubStore";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
 interface Props {
@@ -65,19 +74,34 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
     openQualModal,
     openHelpHub,
     setShowPreferencesModal,
+    setShowGitHubModal,
+    setFiles,
   } = useWorkspaceStore();
 
   const [toolchains, setToolchains] = useState<ToolchainProfile[]>([]);
   const [selectedToolchain, setSelectedToolchain] = useState<string>(
     activeWorkspace?.toolchainId ?? ""
   );
+  const [dirtyCount, setDirtyCount] = useState(0);
+
+  useEffect(() => {
+    const syncDirty = () => {
+      if (activeWorkspace && isGitHubWorkspaceId(activeWorkspace.id)) {
+        setDirtyCount(githubStore.getDirtySummary(activeWorkspace.id).count);
+      } else {
+        setDirtyCount(0);
+      }
+    };
+    syncDirty();
+    return subscribeGitHubStore(syncDirty);
+  }, [activeWorkspace?.id]);
 
   useEffect(() => {
     setSelectedToolchain(activeWorkspace?.toolchainId ?? "");
   }, [activeWorkspace?.id, activeWorkspace?.toolchainId]);
 
   useEffect(() => {
-    if (isBrowserStandaloneMode()) return;
+    if (isClientOnlyMode()) return;
     void api
       .listToolchains()
       .then((res) => setToolchains(res.toolchains))
@@ -101,7 +125,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
 
   async function handleRunAllChunks() {
     if (!activeWorkspace) return;
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       appendConsole(
         "info",
         "Browser Preview Mode: install Imladris Desktop or self-host Imladris on Web (Docker/Podman/K8s) for live R & Python execution."
@@ -139,6 +163,21 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           err instanceof Error ? err.message : "Execution failed"
         );
       }
+    }
+  }
+
+  async function handleRefreshGitHub() {
+    if (!activeWorkspace || !isGitHubWorkspaceId(activeWorkspace.id)) return;
+    githubStore.refreshFromRemote(activeWorkspace.id);
+    try {
+      const res = await api.listFiles(activeWorkspace.id);
+      setFiles(res.files);
+      appendConsole("info", "Refreshed repository files from GitHub.");
+    } catch (err) {
+      appendConsole(
+        "stderr",
+        err instanceof Error ? err.message : "Failed to refresh from GitHub"
+      );
     }
   }
 
@@ -308,7 +347,51 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           <span>{layoutLabel}</span>
         </button>
 
-        {isBrowserStandaloneMode() && (
+        {isClientOnlyMode() && (
+          <button
+            type="button"
+            onClick={() => setShowGitHubModal(true)}
+            title="GitHub Account & Repository Workspace"
+            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
+          >
+            <FolderGit2 className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
+            <span className="hidden sm:inline">
+              {isGitHubMode() ? "GitHub Repos" : "Connect GitHub"}
+            </span>
+          </button>
+        )}
+
+        {activeWorkspace && isGitHubWorkspaceId(activeWorkspace.id) && (
+          <>
+            <button
+              type="button"
+              onClick={() => void handleRefreshGitHub()}
+              title="Refresh files from GitHub"
+              aria-label="Refresh from GitHub"
+              className="ui-control rounded-md p-1.5"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowGitHubModal(true)}
+              title="Commit & Push changes to GitHub"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: dirtyCount > 0 ? "var(--accent)" : "var(--bg-sidebar)",
+                color: dirtyCount > 0 ? "var(--accent-fg)" : "var(--fg-primary)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                Commit{dirtyCount > 0 ? ` (${dirtyCount})` : ""}
+              </span>
+            </button>
+          </>
+        )}
+
+        {isClientOnlyMode() && (
           <button
             type="button"
             onClick={() => setShowDemoUpgradeModal(true)}
@@ -322,7 +405,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           </button>
         )}
 
-        {!isBrowserStandaloneMode() && toolchains.length > 0 && activeWorkspace && (
+        {!isClientOnlyMode() && toolchains.length > 0 && activeWorkspace && (
           <select
             aria-label="Workspace Toolchain"
             value={selectedToolchain || (toolchains.find((t) => t.isDefault)?.id ?? "")}
@@ -338,7 +421,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           </select>
         )}
 
-        {!isBrowserStandaloneMode() && (
+        {!isClientOnlyMode() && (
           <button
             type="button"
             onClick={() => setShowClassroomModal(true)}
@@ -350,7 +433,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           </button>
         )}
 
-        {!isBrowserStandaloneMode() && activeWorkspace && (
+        {!isClientOnlyMode() && activeWorkspace && (
           <button
             type="button"
             onClick={() => setShowSignModal(true)}
@@ -362,7 +445,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           </button>
         )}
 
-        {!isBrowserStandaloneMode() && activeWorkspace && (
+        {!isClientOnlyMode() && activeWorkspace && (
           <button
             type="button"
             onClick={() => setShowResearchHubModal(true)}
@@ -374,7 +457,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           </button>
         )}
 
-        {!isBrowserStandaloneMode() && user?.systemRole === "ADMIN" && (
+        {!isClientOnlyMode() && user?.systemRole === "ADMIN" && (
           <button
             type="button"
             onClick={() => setShowAdminModal(true)}

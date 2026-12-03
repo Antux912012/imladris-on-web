@@ -6,8 +6,10 @@ import type { SsoProviderPublic, User } from "@imladris/shared";
 import {
   api,
   getConfiguredServerUrl,
+  setBrowserStandaloneMode,
   setConfiguredServerUrl,
 } from "../lib/api";
+import { githubStore } from "../lib/githubStore";
 
 interface Props {
   onAuthenticated: (user: User) => void;
@@ -21,6 +23,8 @@ export function AuthGate({ onAuthenticated }: Props) {
   const [password, setPassword] = useState("");
   const [inviteToken, setInviteToken] = useState("");
   const [ssoProviders, setSsoProviders] = useState<SsoProviderPublic[]>([]);
+  const [showGitHubForm, setShowGitHubForm] = useState(false);
+  const [githubToken, setGithubToken] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -56,6 +60,22 @@ export function AuthGate({ onAuthenticated }: Props) {
     try {
       const resp = await api.enterStandaloneMode();
       onAuthenticated(resp.user);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGitHubTokenSignIn(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      setBrowserStandaloneMode(false);
+      const res = await githubStore.signInWithToken(githubToken, "pat");
+      setGithubToken("");
+      onAuthenticated(res.user);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "GitHub sign-in failed");
     } finally {
       setBusy(false);
     }
@@ -250,6 +270,63 @@ export function AuthGate({ onAuthenticated }: Props) {
               <span>Sign in with {prov.name}</span>
             </a>
           ))}
+          <button
+            type="button"
+            onClick={() => setShowGitHubForm((v) => !v)}
+            disabled={busy}
+            className="ui-control w-full rounded-lg px-4 py-2 text-xs font-semibold"
+          >
+            Sign in with GitHub (Fork / Repo Workspace)
+          </button>
+
+          {showGitHubForm && (
+            <form
+              onSubmit={handleGitHubTokenSignIn}
+              className="space-y-2 rounded-lg p-3"
+              style={{
+                backgroundColor: "var(--bg-window)",
+                border: "1px solid var(--border-subtle)",
+              }}
+            >
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium">GitHub Personal Access Token</span>
+                <a
+                  href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Imladris+on+Web"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline"
+                  style={{ color: "var(--accent)" }}
+                >
+                  Create Token
+                </a>
+              </div>
+              <input
+                type="password"
+                autoComplete="off"
+                required
+                value={githubToken}
+                onChange={(e) => setGithubToken(e.target.value)}
+                placeholder="ghp_... or github_pat_..."
+                className="w-full rounded-md px-2.5 py-1.5 text-xs outline-none"
+                style={{
+                  backgroundColor: "var(--bg-surface)",
+                  border: "1px solid var(--border-subtle)",
+                }}
+              />
+              <button
+                type="submit"
+                disabled={busy || !githubToken.trim()}
+                className="w-full rounded-md px-3 py-1.5 text-xs font-semibold disabled:opacity-60"
+                style={{
+                  backgroundColor: "var(--accent)",
+                  color: "var(--accent-fg)",
+                }}
+              >
+                {busy ? "Signing in..." : "Continue with GitHub"}
+              </button>
+            </form>
+          )}
+
           <button
             type="button"
             onClick={handleBrowserStandalone}

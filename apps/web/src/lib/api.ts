@@ -35,6 +35,12 @@ import type {
   WorkspaceMember,
 } from "@imladris/shared";
 import { localStandaloneApi } from "./localStore";
+import {
+  getEnvDefaultApiUrl,
+  githubStore,
+  isGitHubMode,
+  isGitHubWorkspaceId,
+} from "./githubStore";
 
 export interface AlphaFoldSummary {
   entryId: string;
@@ -103,9 +109,9 @@ const STANDALONE_MODE_KEY = "imladris_web_standalone_mode";
 
 export function getConfiguredServerUrl(): string {
   try {
-    return localStorage.getItem(SERVER_URL_KEY) ?? "";
+    return localStorage.getItem(SERVER_URL_KEY) ?? getEnvDefaultApiUrl();
   } catch {
-    return "";
+    return getEnvDefaultApiUrl();
   }
 }
 
@@ -125,6 +131,10 @@ export function isBrowserStandaloneMode(): boolean {
   } catch {
     return false;
   }
+}
+
+export function isClientOnlyMode(): boolean {
+  return isBrowserStandaloneMode() || isGitHubMode();
 }
 
 export function setBrowserStandaloneMode(enabled: boolean): void {
@@ -159,6 +169,15 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   me: async () => {
+    if (isGitHubMode()) {
+      const ghUser = githubStore.getUser();
+      if (ghUser) {
+        return {
+          user: ghUser,
+          authMode: "local" as const,
+        };
+      }
+    }
     if (isBrowserStandaloneMode()) {
       return {
         user: localStandaloneApi.getUser(),
@@ -198,21 +217,35 @@ export const api = {
     });
   },
   logout: async () => {
+    if (isGitHubMode()) {
+      githubStore.signOut();
+    }
     if (isBrowserStandaloneMode()) {
       setBrowserStandaloneMode(false);
+      return { ok: true };
+    }
+    if (isGitHubMode()) {
       return { ok: true };
     }
     return requestJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
   },
 
   listWorkspaces: async () => {
+    if (isGitHubMode()) {
+      return {
+        workspaces: [
+          ...githubStore.listWorkspaces(),
+          ...localStandaloneApi.listWorkspaces(),
+        ],
+      };
+    }
     if (isBrowserStandaloneMode()) {
       return { workspaces: localStandaloneApi.listWorkspaces() };
     }
     return requestJson<{ workspaces: WorkspaceWithRole[] }>("/api/workspaces");
   },
   createWorkspace: async (name: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { workspace: localStandaloneApi.createWorkspace(name) };
     }
     return requestJson<{ workspace: WorkspaceWithRole }>("/api/workspaces", {
@@ -231,7 +264,7 @@ export const api = {
       { method: "POST" }
     ),
   listMembers: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const u = localStandaloneApi.getUser();
       return {
         members: [
@@ -265,7 +298,7 @@ export const api = {
       { method: "DELETE" }
     ),
   listInvites: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) return { invites: [] };
+    if (isClientOnlyMode()) return { invites: [] };
     return requestJson<{
       invites: Array<{
         token: string;
@@ -283,7 +316,10 @@ export const api = {
     ),
 
   listSnapshots: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isGitHubWorkspaceId(workspaceId)) {
+      return { snapshots: await githubStore.listFileCommits(workspaceId, relPath) };
+    }
+    if (isClientOnlyMode()) {
       return { snapshots: localStandaloneApi.listSnapshots(workspaceId, relPath) };
     }
     return requestJson<{ snapshots: DocumentSnapshotMeta[] }>(
@@ -291,7 +327,7 @@ export const api = {
     );
   },
   createRevision: async (workspaceId: string, path: string, message: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return {
         revision: await localStandaloneApi.createRevision(workspaceId, path, message),
       };
@@ -302,7 +338,7 @@ export const api = {
     );
   },
   getSnapshotDetail: async (workspaceId: string, snapshotId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.getSnapshotDetail(workspaceId, snapshotId);
     }
     return requestJson<{
@@ -312,7 +348,7 @@ export const api = {
     }>(`/api/workspaces/${workspaceId}/snapshots/${snapshotId}`);
   },
   restoreSnapshot: async (workspaceId: string, snapshotId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.restoreSnapshot(workspaceId, snapshotId);
     }
     return requestJson<{ restoredPath: string; content: string; revisionId: string }>(
@@ -322,7 +358,7 @@ export const api = {
   },
 
   listComments: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { threads: localStandaloneApi.listComments(workspaceId, relPath) };
     }
     return requestJson<{ threads: CommentThread[] }>(
@@ -333,7 +369,7 @@ export const api = {
     workspaceId: string,
     payload: { path: string; anchorLine: number; anchorQuote: string; body: string }
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { thread: localStandaloneApi.createComment(workspaceId, payload) };
     }
     return requestJson<{ thread: CommentThread }>(
@@ -342,7 +378,7 @@ export const api = {
     );
   },
   replyComment: async (workspaceId: string, threadId: string, body: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { message: localStandaloneApi.replyComment(workspaceId, threadId, body) };
     }
     return requestJson<{ message: CommentMessage }>(
@@ -351,7 +387,7 @@ export const api = {
     );
   },
   setCommentResolved: async (workspaceId: string, threadId: string, resolved: boolean) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.setCommentResolved(workspaceId, threadId, resolved);
     }
     return requestJson<{ id: string; resolved: boolean; resolvedAt: number | null }>(
@@ -360,7 +396,7 @@ export const api = {
     );
   },
   deleteComment: async (workspaceId: string, threadId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.deleteComment(workspaceId, threadId);
     }
     return requestJson<{ deleted: string }>(
@@ -369,7 +405,7 @@ export const api = {
     );
   },
   getCommentsRebuttal: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.buildCommentRebuttal(workspaceId, relPath);
     }
     return requestJson<{
@@ -380,7 +416,7 @@ export const api = {
     }>(`/api/workspaces/${workspaceId}/comments/rebuttal?path=${encodeURIComponent(relPath)}`);
   },
   exportCommentsJson: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.exportCommentsJson(workspaceId, relPath);
     }
     return requestJson<{
@@ -404,7 +440,7 @@ export const api = {
       }>;
     }
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.mergeComments(workspaceId, payload.path, payload.threads);
     }
     return requestJson<{ mergedThreads: number; mergedMessages: number; skipped: number }>(
@@ -414,13 +450,22 @@ export const api = {
   },
 
   listFiles: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isGitHubWorkspaceId(workspaceId)) {
+      return { files: await githubStore.listFiles(workspaceId) };
+    }
+    if (isClientOnlyMode()) {
       return { files: localStandaloneApi.listFiles(workspaceId) };
     }
     return requestJson<{ files: FileTreeItem[] }>(`/api/workspaces/${workspaceId}/files`);
   },
   readFile: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isGitHubWorkspaceId(workspaceId)) {
+      return {
+        path: relPath,
+        content: await githubStore.readFile(workspaceId, relPath),
+      };
+    }
+    if (isClientOnlyMode()) {
       return {
         path: relPath,
         content: localStandaloneApi.readFile(workspaceId, relPath),
@@ -434,7 +479,11 @@ export const api = {
     workspaceId: string,
     payload: { path: string; content?: string; isDir?: boolean; renameFrom?: string }
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isGitHubWorkspaceId(workspaceId)) {
+      githubStore.writeFile(workspaceId, payload);
+      return { path: payload.path };
+    }
+    if (isClientOnlyMode()) {
       localStandaloneApi.writeFile(workspaceId, payload);
       return { path: payload.path };
     }
@@ -444,7 +493,11 @@ export const api = {
     });
   },
   deleteFile: async (workspaceId: string, relPath: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isGitHubWorkspaceId(workspaceId)) {
+      githubStore.deleteFile(workspaceId, relPath);
+      return { deleted: relPath };
+    }
+    if (isClientOnlyMode()) {
       localStandaloneApi.deleteFile(workspaceId, relPath);
       return { deleted: relPath };
     }
@@ -458,7 +511,7 @@ export const api = {
     workspaceId: string,
     payload: { engine: ExecuteEngine; code: string; chunkId?: string }
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return {
         engine: payload.engine,
         ok: false,
@@ -476,20 +529,20 @@ export const api = {
     );
   },
   restartKernel: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) return { ok: true };
+    if (isClientOnlyMode()) return { ok: true };
     return requestJson<{ ok: boolean }>(`/api/workspaces/${workspaceId}/restart-kernel`, {
       method: "POST",
     });
   },
   getEnvironment: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) return { variables: [] };
+    if (isClientOnlyMode()) return { variables: [] };
     return requestJson<{ variables: EnvVariable[] }>(
       `/api/workspaces/${workspaceId}/environment`
     );
   },
 
   exportDocument: async (workspaceId: string, path: string, format: ExportFormat) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       localStandaloneApi.downloadExport(workspaceId, path, format);
       return { outputRelPath: path, sizeBytes: 0 };
     }
@@ -535,7 +588,7 @@ export const api = {
     temperature?: number;
     phiLock?: boolean;
   }) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const lines = payload.code.split("\n");
       const preservedOptions = lines.filter((l) => /^\s*#\|/.test(l)).map((l) => l.trim());
       const body = lines.filter((l) => !/^\s*#\|/.test(l)).join("\n");
@@ -561,7 +614,7 @@ export const api = {
   },
 
   listPlugins: async () => {
-    if (isBrowserStandaloneMode()) return { plugins: [] };
+    if (isClientOnlyMode()) return { plugins: [] };
     return requestJson<{ plugins: CommunityPluginEntry[] }>("/api/plugins/registry");
   },
 
@@ -736,7 +789,7 @@ export const api = {
 
   // 3. Multi-Environment Toolchains
   listToolchains: async () => {
-    if (isBrowserStandaloneMode()) return { toolchains: [] as ToolchainProfile[] };
+    if (isClientOnlyMode()) return { toolchains: [] as ToolchainProfile[] };
     return requestJson<{ toolchains: ToolchainProfile[] }>("/api/toolchains");
   },
   pinWorkspaceToolchain: (workspaceId: string, toolchainId: string) =>
@@ -935,7 +988,7 @@ export const api = {
     const rowOffset = (opts.page ?? 0) * rowLimit;
     const colOffset = (opts.colPage ?? 0) * colLimit;
 
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       if (opts.varName) {
         throw new Error(
           "Live kernel DataFrame inspection requires Imladris Desktop or self-hosted Imladris on Web."
@@ -971,7 +1024,7 @@ export const api = {
 
   // 12. Qualitative Analysis Workbench
   qualListCodes: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { codes: localStandaloneApi.qualListCodes(workspaceId) };
     }
     const res = await requestJson<{ codes: QualCode[] }>(
@@ -995,7 +1048,7 @@ export const api = {
       description?: string;
     }
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const code: QualCode = {
         id:
           payload.id ||
@@ -1017,7 +1070,7 @@ export const api = {
     );
   },
   qualDeleteCode: async (workspaceId: string, codeId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.qualDeleteCode(workspaceId, codeId);
     }
     return requestJson<{ deleted: string }>(
@@ -1026,7 +1079,7 @@ export const api = {
     );
   },
   qualSyncSpans: async (workspaceId: string, path: string, content: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.qualSyncSpans(workspaceId, path, content);
     }
     const res = await requestJson<{
@@ -1044,7 +1097,7 @@ export const api = {
     };
   },
   qualListSegments: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { segments: localStandaloneApi.qualListSegments(workspaceId) };
     }
     return requestJson<{ segments: QualSegment[] }>(
@@ -1052,7 +1105,7 @@ export const api = {
     );
   },
   qualGetBiostats: async (workspaceId: string): Promise<QualBiostatReport> => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return localStandaloneApi.qualGetBiostats(workspaceId);
     }
     const res = await requestJson<{ report: QualBiostatReport }>(
@@ -1064,7 +1117,7 @@ export const api = {
     workspaceId: string,
     mode: "cooccurrence" | "bipartite" = "cooccurrence"
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { graph: localStandaloneApi.qualGetNetwork(workspaceId, mode) };
     }
     return requestJson<{ graph: QualGraph; serialized: string }>(
@@ -1076,7 +1129,7 @@ export const api = {
     format: "cx2" | "graphml",
     data: string
   ) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { ok: true };
     }
     return requestJson<{ graph: QualGraph }>(
@@ -1085,7 +1138,7 @@ export const api = {
     );
   },
   qualGetAudit: async (workspaceId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       return { entries: localStandaloneApi.qualGetAudit(workspaceId) };
     }
     return requestJson<{ entries: QualAuditEntry[] }>(
@@ -1095,7 +1148,7 @@ export const api = {
 
   // 13. Scientific Bridges (Yavanna, Taniquetil, Arekyer)
   yavannaUniProt: async (q: string): Promise<{ entity: BioEntityRecord }> => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const clean = q.trim().toUpperCase();
       const apiUrl = `https://rest.uniprot.org/uniprotkb/${encodeURIComponent(clean)}.json`;
       const resp = await fetch(apiUrl, { headers: { Accept: "application/json" } });
@@ -1126,7 +1179,7 @@ export const api = {
   },
 
   yavannaEnsembl: async (query: string): Promise<{ entity: BioEntityRecord }> => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const [speciesPart, symPart] = query.includes(":")
         ? query.split(":", 2)
         : ["homo_sapiens", query];
@@ -1160,7 +1213,7 @@ export const api = {
   },
 
   taniquetilAlphaFold: async (id: string): Promise<AlphaFoldSummary> => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       const clean = id.trim().toUpperCase();
       const resp = await fetch(
         `https://alphafold.ebi.ac.uk/api/prediction/${encodeURIComponent(clean)}`
@@ -1226,7 +1279,7 @@ export const api = {
   },
 
   arekyerHistories: async (serverUrl: string, apiKey: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       throw new Error(
         "Galaxy API proxy requires self-hosted Imladris on Web or Imladris Desktop due to browser CORS."
       );
@@ -1238,7 +1291,7 @@ export const api = {
   },
 
   arekyerDatasets: async (serverUrl: string, apiKey: string, historyId: string) => {
-    if (isBrowserStandaloneMode()) {
+    if (isClientOnlyMode()) {
       throw new Error(
         "Galaxy API proxy requires self-hosted Imladris on Web or Imladris Desktop due to browser CORS."
       );
