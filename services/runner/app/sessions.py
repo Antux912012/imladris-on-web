@@ -21,9 +21,9 @@ _IDLE_TTL_SECONDS = 1800.0  # Evict idle kernels after 30 minutes
 def _split_sql_statements(sql: str) -> list[str]:
     stmts: list[str] = []
     buf = ""
-    for line in sql.splitlines():
-        buf += line + "\n"
-        if sqlite3.complete_statement(buf):
+    for ch in sql:
+        buf += ch
+        if ch == ";" and sqlite3.complete_statement(buf):
             cleaned = buf.strip()
             if cleaned:
                 stmts.append(cleaned)
