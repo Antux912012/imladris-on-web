@@ -84,4 +84,8 @@ def sanitize_env(workspace_dir: Path) -> dict[str, str]:
     env["TMPDIR"] = str(tmp_dir)
     env["MPLBACKEND"] = "Agg"
     env["MPLCONFIGDIR"] = str(tmp_dir / "mpl")
+    env["OMP_NUM_THREADS"] = "2"
+    env["OPENBLAS_NUM_THREADS"] = "2"
+    env["MKL_NUM_THREADS"] = "2"
+    env["NUMEXPR_NUM_THREADS"] = "2"
     return env

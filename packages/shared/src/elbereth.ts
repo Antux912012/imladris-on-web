@@ -100,10 +100,38 @@ export function normalCdf(z: number): number {
 }
 
 export function calculateSampleSize(input: ElberethInput): ElberethResult {
-  const alpha = Math.min(0.5, Math.max(1e-6, input.alpha || 0.05));
-  const power = Math.min(0.999, Math.max(0.05, input.power || 0.8));
+  const rawAlpha = input.alpha ?? 0.05;
+  const rawPower = input.power ?? 0.8;
   const dropoutPercent = Math.min(95, Math.max(0, input.dropoutPercent ?? 10));
   const dropout = dropoutPercent / 100.0;
+
+  if (
+    !Number.isFinite(rawAlpha) ||
+    rawAlpha <= 0 ||
+    rawAlpha >= 1 ||
+    !Number.isFinite(rawPower) ||
+    rawPower <= rawAlpha ||
+    rawPower >= 1
+  ) {
+    return {
+      valid: false,
+      error: "Invalid: require 0 < alpha < power < 1",
+      model: input.model,
+      alpha: rawAlpha,
+      power: rawPower,
+      n1: 0,
+      n2: 0,
+      evaluableN: 0,
+      enrolledN: 0,
+      requiredEvents: 0,
+      dropoutPercent,
+      summary: "Invalid: require 0 < alpha < power < 1",
+      sapMarkdown: "",
+    };
+  }
+
+  const alpha = rawAlpha;
+  const power = rawPower;
 
   const zAlpha = normalQuantile(1.0 - alpha / 2.0);
   const zBeta = normalQuantile(power);
@@ -180,14 +208,19 @@ export function calculateSampleSize(input: ElberethInput): ElberethResult {
       };
     }
     const evProb = Math.min(1.0, Math.max(0.05, input.eventProbability ?? 0.6));
+    const k = Math.max(0.1, input.allocationRatio ?? 1.0);
     const logHr = Math.log(hr);
-    const reqEv = (4.0 * Math.pow(zAlpha + zBeta, 2)) / (logHr * logHr);
+    const reqEv =
+      (((1.0 + k) * (1.0 + k)) / k) * (Math.pow(zAlpha + zBeta, 2) / (logHr * logHr));
     requiredEvents = Math.ceil(reqEv);
-    evaluableN = Math.ceil(requiredEvents / evProb);
-    if (evaluableN % 2 !== 0) evaluableN++;
-    n1 = evaluableN / 2;
-    n2 = evaluableN / 2;
-    summary = `Required Events: ${requiredEvents} | ${n1} per arm (HR = ${hr.toFixed(2)})`;
+    const rawEvalN = Math.ceil(requiredEvents / evProb);
+    n1 = Math.ceil(rawEvalN / (1.0 + k));
+    n2 = Math.ceil(k * n1);
+    evaluableN = n1 + n2;
+    summary =
+      k === 1.0
+        ? `Required Events: ${requiredEvents} | ${n1} per arm (HR = ${hr.toFixed(2)})`
+        : `Required Events: ${requiredEvents} | Arm 1: ${n1} | Arm 2: ${n2} (HR = ${hr.toFixed(2)}, r = ${k.toFixed(2)})`;
   }
 
   const enrolledN = Math.ceil(evaluableN / Math.max(0.05, 1.0 - dropout));
@@ -256,8 +289,9 @@ function computePowerForTotalN(input: ElberethInput, totalN: number): number {
   const hr = input.hazardRatio ?? 0.65;
   if (hr <= 0 || Math.abs(hr - 1.0) < 0.02) return 0;
   const evProb = Math.min(1.0, Math.max(0.05, input.eventProbability ?? 0.6));
+  const k = Math.max(0.1, input.allocationRatio ?? 1.0);
   const events = totalN * evProb;
-  const z = 0.5 * Math.abs(Math.log(hr)) * Math.sqrt(events) - zAlpha;
+  const z = (Math.sqrt(k) / (1.0 + k)) * Math.abs(Math.log(hr)) * Math.sqrt(events) - zAlpha;
   return Math.min(1, Math.max(0, normalCdf(z)));
 }
 

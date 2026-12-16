@@ -159,6 +159,7 @@ export function CollabEditor() {
 
     if (standalone || isGitHubWs) {
       let promptTimer: number | null = null;
+      let writeTimer: number | null = null;
       let cancelled = false;
       let activeView: EditorView | null = null;
 
@@ -185,11 +186,14 @@ export function CollabEditor() {
             EditorView.updateListener.of((update) => {
               if (update.docChanged) {
                 const nextText = update.state.doc.toString();
-                setDocContent(nextText);
-                void api.writeFile(activeWorkspace.id, {
-                  path: activeFilePath,
-                  content: nextText,
-                });
+                if (writeTimer !== null) window.clearTimeout(writeTimer);
+                writeTimer = window.setTimeout(() => {
+                  setDocContent(nextText);
+                  void api.writeFile(activeWorkspace.id, {
+                    path: activeFilePath,
+                    content: nextText,
+                  });
+                }, 250);
                 if (standalone) {
                   if (promptTimer !== null) window.clearTimeout(promptTimer);
                   promptTimer = window.setTimeout(() => {
@@ -232,6 +236,17 @@ export function CollabEditor() {
       return () => {
         cancelled = true;
         if (promptTimer !== null) window.clearTimeout(promptTimer);
+        if (writeTimer !== null) {
+          window.clearTimeout(writeTimer);
+          if (activeView) {
+            const latest = activeView.state.doc.toString();
+            setDocContent(latest);
+            void api.writeFile(activeWorkspace.id, {
+              path: activeFilePath,
+              content: latest,
+            });
+          }
+        }
         setEditorInsertCallback(null);
         setEditorReplaceCallback(null);
         clearViewHelpers();
@@ -292,7 +307,6 @@ export function CollabEditor() {
       doc: yText.toString(),
       extensions: [
         lineNumbers(),
-        history(),
         rShortcutKeymap,
         keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
         langExt,

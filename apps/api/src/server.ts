@@ -94,11 +94,15 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   await app.register(fastifyCookie);
   await app.register(fastifyCors, {
     origin: (origin, cb) => {
-      if (!origin || config.corsOrigins.includes("*")) {
+      if (!origin) {
         cb(null, true);
         return;
       }
       if (config.corsOrigins.includes(origin)) {
+        cb(null, true);
+        return;
+      }
+      if (config.corsOrigins.includes("*") && config.mode === "local" && config.host === "127.0.0.1") {
         cb(null, true);
         return;
       }

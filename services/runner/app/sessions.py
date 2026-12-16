@@ -80,6 +80,14 @@ class KernelSession:
             else str(runner_root)
         )
 
+        def _apply_limits() -> None:
+            try:
+                import resource
+                resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
+            except Exception:
+                pass
+
         self.proc = await asyncio.create_subprocess_exec(
             sys.executable,
             "-u",
@@ -91,6 +99,7 @@ class KernelSession:
             limit=_STREAM_LIMIT,
             cwd=str(self.workspace_dir),
             env=env,
+            preexec_fn=_apply_limits,
         )
         return self.proc
 
@@ -199,10 +208,16 @@ class KernelSession:
                 req["search"] = search
             self.proc.stdin.write((json.dumps(req) + "\n").encode("utf-8"))
             await self.proc.stdin.drain()
-            raw_line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=15.0)
+            try:
+                raw_line = await asyncio.wait_for(self.proc.stdout.readline(), timeout=15.0)
+            except asyncio.TimeoutError:
+                return {"ok": False, "error": "DataFrame inspection timed out after 15s"}
             if not raw_line:
                 return {"ok": False, "error": "Python worker terminated during inspection"}
-            return json.loads(raw_line.decode("utf-8"))
+            try:
+                return json.loads(raw_line.decode("utf-8"))
+            except (json.JSONDecodeError, ValueError) as exc:
+                return {"ok": False, "error": f"Invalid inspection response: {exc}"}
 
     async def execute_sql(self, code: str, timeout_ms: int) -> dict[str, Any]:
         started = time.monotonic()
@@ -263,6 +278,14 @@ class KernelSession:
         else:
             cmd = ["Rscript", "-e", code]
         proc: asyncio.subprocess.Process | None = None
+        def _apply_shell_limits() -> None:
+            try:
+                import resource
+                resource.setrlimit(resource.RLIMIT_CPU, (max(5, int(timeout_ms / 1000) + 5), max(5, int(timeout_ms / 1000) + 5)))
+                resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
+            except Exception:
+                pass
+
         try:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -271,14 +294,21 @@ class KernelSession:
                 limit=_STREAM_LIMIT,
                 cwd=str(self.workspace_dir),
                 env=env,
+                preexec_fn=_apply_shell_limits,
             )
             stdout_b, stderr_b = await asyncio.wait_for(
                 proc.communicate(), timeout=max(0.1, timeout_ms / 1000.0)
             )
+            stdout_str = stdout_b.decode("utf-8", errors="replace")
+            stderr_str = stderr_b.decode("utf-8", errors="replace")
+            if len(stdout_str) > 1_000_000:
+                stdout_str = stdout_str[:1_000_000] + "\n...[output truncated]"
+            if len(stderr_str) > 1_000_000:
+                stderr_str = stderr_str[:1_000_000] + "\n...[output truncated]"
             return {
                 "ok": proc.returncode == 0,
-                "stdout": stdout_b.decode("utf-8", errors="replace"),
-                "stderr": stderr_b.decode("utf-8", errors="replace"),
+                "stdout": stdout_str,
+                "stderr": stderr_str,
                 "plots": [],
                 "env": self.last_env,
                 "durationMs": int((time.monotonic() - started) * 1000),

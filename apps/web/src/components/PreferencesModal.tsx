@@ -9,8 +9,10 @@ import {
   Compass,
   Eye,
   Lock,
+  Mic,
   Palette,
   SlidersHorizontal,
+  Volume2,
   X,
 } from "lucide-react";
 import {
@@ -38,10 +40,89 @@ export function PreferencesModal() {
     setGridTopology,
     phiLock,
     setPhiLock,
+    docContent,
+    setDocContent,
     setShowOnboardingTourModal,
   } = useWorkspaceStore();
 
   const [showAllPalettes, setShowAllPalettes] = useState(false);
+  const [highContrast, setHighContrast] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isDictating, setIsDictating] = useState(false);
+  const [speechStatus, setSpeechStatus] = useState("");
+
+  function toggleHighContrast() {
+    const next = !highContrast;
+    setHighContrast(next);
+    if (next) {
+      document.documentElement.style.filter = "contrast(1.18)";
+    } else {
+      document.documentElement.style.filter = "";
+    }
+  }
+
+  function handleReadDocument() {
+    if (!("speechSynthesis" in window)) {
+      setSpeechStatus("Browser speech synthesis is unavailable.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const snippet = (docContent || "").trim().slice(0, 4000);
+    if (!snippet) {
+      setSpeechStatus("Document is empty.");
+      return;
+    }
+    const utter = new SpeechSynthesisUtterance(snippet);
+    utter.onend = () => setIsSpeaking(false);
+    utter.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    setSpeechStatus("Reading document aloud…");
+    window.speechSynthesis.speak(utter);
+  }
+
+  function handleStopSpeech() {
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setIsSpeaking(false);
+    setSpeechStatus("Speech stopped.");
+  }
+
+  function handleToggleDictation() {
+    const SpeechRec =
+      (window as unknown as { SpeechRecognition?: new () => any; webkitSpeechRecognition?: new () => any })
+        .SpeechRecognition ||
+      (window as unknown as { webkitSpeechRecognition?: new () => any }).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setSpeechStatus("Browser SpeechRecognition API is unavailable.");
+      return;
+    }
+    if (isDictating) {
+      setIsDictating(false);
+      setSpeechStatus("Dictation stopped.");
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.lang = "en-US";
+    rec.onresult = (ev: any) => {
+      const transcript = ev?.results?.[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        setDocContent(docContent ? `${docContent}\n${transcript}` : transcript);
+        setSpeechStatus(`Dictated: "${transcript}"`);
+      }
+      setIsDictating(false);
+    };
+    rec.onerror = () => {
+      setIsDictating(false);
+      setSpeechStatus("Microphone dictation error or permission denied.");
+    };
+    rec.onend = () => setIsDictating(false);
+    setIsDictating(true);
+    setSpeechStatus("Listening for dictation…");
+    rec.start();
+  }
 
   useEffect(() => {
     if (!showPreferencesModal) return;
@@ -320,6 +401,52 @@ export function PreferencesModal() {
                   );
                 })}
               </div>
+            </div>
+          </section>
+
+          <section
+            className="space-y-3 rounded-xl p-4"
+            style={{
+              backgroundColor: "var(--bg-sidebar)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <Volume2 className="h-4 w-4" style={{ color: "var(--accent)" }} />
+                <span>Accessibility &amp; Speech (WCAG, TTS &amp; STT)</span>
+              </div>
+              {speechStatus && (
+                <span className="text-[11px]" style={{ color: "var(--fg-muted)" }} role="status" aria-live="polite">
+                  {speechStatus}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={isSpeaking ? handleStopSpeech : handleReadDocument}
+                className="ui-control flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                {isSpeaking ? "Stop Reading" : "Read Document Aloud (TTS)"}
+              </button>
+              <button
+                type="button"
+                onClick={handleToggleDictation}
+                className="ui-control flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                <Mic className="h-3.5 w-3.5" />
+                {isDictating ? "Listening…" : "Voice Dictation (STT)"}
+              </button>
+              <button
+                type="button"
+                onClick={toggleHighContrast}
+                aria-pressed={highContrast}
+                className="ui-control rounded-md px-3 py-1.5 text-xs font-medium"
+              >
+                {highContrast ? "WCAG High Contrast: ON" : "WCAG High Contrast: OFF"}
+              </button>
             </div>
           </section>
 

@@ -44,7 +44,10 @@ export async function registerExecuteRoutes(
   config: AppConfig,
   bus: WorkspaceEventBus
 ): Promise<void> {
-  app.post("/api/workspaces/:id/execute", async (req, reply) => {
+  app.post(
+    "/api/workspaces/:id/execute",
+    { config: { rateLimit: { max: 40, timeWindow: "1 minute" } } },
+    async (req, reply) => {
     const { id } = req.params as { id: string };
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "execute");
     if (!auth) return;
@@ -138,12 +141,19 @@ export async function registerExecuteRoutes(
     return reply.send({ ...result, env: envVars });
   });
 
-  app.post("/api/workspaces/:id/restart-kernel", async (req, reply) => {
+  app.post(
+    "/api/workspaces/:id/restart-kernel",
+    { config: { rateLimit: { max: 15, timeWindow: "1 minute" } } },
+    async (req, reply) => {
     const { id } = req.params as { id: string };
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "execute");
     if (!auth) return;
 
-    const { sessionKey, isPersonal } = await resolveSessionContext(db, id, auth.user.id);
+    const { sessionKey, isPersonal, toolchainId } = await resolveSessionContext(
+      db,
+      id,
+      auth.user.id
+    );
     let resp: Response;
     try {
       resp = await fetch(`${config.runnerUrl}/restart`, {
@@ -152,7 +162,10 @@ export async function registerExecuteRoutes(
           "Content-Type": "application/json",
           "X-Runner-Secret": config.runnerSharedSecret,
         },
-        body: JSON.stringify({ sessionKey }),
+        body: JSON.stringify({
+          sessionKey,
+          ...(toolchainId ? { toolchainId } : {}),
+        }),
         signal: AbortSignal.timeout(10000),
       });
     } catch {
@@ -176,10 +189,12 @@ export async function registerExecuteRoutes(
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "read");
     if (!auth) return;
 
-    const { sessionKey } = await resolveSessionContext(db, id, auth.user.id);
+    const { sessionKey, toolchainId } = await resolveSessionContext(db, id, auth.user.id);
     try {
+      const qs = new URLSearchParams({ sessionKey });
+      if (toolchainId) qs.set("toolchainId", toolchainId);
       const resp = await fetch(
-        `${config.runnerUrl}/environment?sessionKey=${encodeURIComponent(sessionKey)}`,
+        `${config.runnerUrl}/environment?${qs.toString()}`,
         {
           headers: { "X-Runner-Secret": config.runnerSharedSecret },
           signal: AbortSignal.timeout(5000),

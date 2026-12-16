@@ -270,12 +270,30 @@ export async function registerSsoRoutes(
     if (!sub || !rawEmail) {
       return reply.code(400).send({ error: "SSO provider did not return subject/email" });
     }
+    if (profile.email_verified !== true && provider.protocol === "oidc") {
+      return reply.code(403).send({ error: "SSO provider email must be verified" });
+    }
 
     let [existing] = await db
       .select()
       .from(users)
-      .where(eq(users.email, rawEmail))
+      .where(eq(users.externalSubject, sub))
       .limit(1);
+
+    if (existing && existing.authProvider !== provider.protocol) {
+      return reply.code(409).send({ error: "Account is bound to a different authentication provider" });
+    }
+
+    if (!existing) {
+      const [emailConflict] = await db
+        .select({ id: users.id, authProvider: users.authProvider })
+        .from(users)
+        .where(eq(users.email, rawEmail))
+        .limit(1);
+      if (emailConflict) {
+        return reply.code(409).send({ error: "An account with this email already exists; link SSO from account settings" });
+      }
+    }
 
     if (existing?.disabled) {
       return reply.code(403).send({ error: "Account is disabled" });

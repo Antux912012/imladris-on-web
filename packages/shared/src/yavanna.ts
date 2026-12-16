@@ -6,8 +6,9 @@ export interface OligoAnalysis {
   reverseComplement: string;
   length: number;
   isRna: boolean;
+  isMixed: boolean;
   hadInvalidChars: boolean;
-  counts: { A: number; T: number; G: number; C: number; U: number };
+  counts: { A: number; T: number; G: number; C: number; U: number; degenerate: number };
   gcPercent: number;
   tmCelsius: number;
   molecularWeightDa: number;
@@ -17,6 +18,8 @@ export interface OligoAnalysis {
 }
 
 export interface QpcrResult {
+  valid: boolean;
+  error?: string;
   deltaCtTreat: number;
   deltaCtControl: number;
   deltaDeltaCt: number;
@@ -38,6 +41,44 @@ export interface BioEntityRecord {
   molecularWeightDa?: number;
 }
 
+const IUPAC_DNA_COMPLEMENT: Record<string, string> = {
+  A: "T",
+  T: "A",
+  U: "A",
+  G: "C",
+  C: "G",
+  R: "Y",
+  Y: "R",
+  S: "S",
+  W: "W",
+  K: "M",
+  M: "K",
+  B: "V",
+  V: "B",
+  D: "H",
+  H: "D",
+  N: "N",
+};
+
+const IUPAC_GC_FRACTION: Record<string, number> = {
+  A: 0,
+  T: 0,
+  U: 0,
+  W: 0,
+  G: 1,
+  C: 1,
+  S: 1,
+  R: 0.5,
+  Y: 0.5,
+  K: 0.5,
+  M: 0.5,
+  N: 0.5,
+  B: 2 / 3,
+  V: 2 / 3,
+  D: 1 / 3,
+  H: 1 / 3,
+};
+
 export function sanitizeOligoSequence(raw: string): {
   cleaned: string;
   hadInvalidChars: boolean;
@@ -52,7 +93,7 @@ export function sanitizeOligoSequence(raw: string): {
   let hadInvalidChars = false;
   for (let i = 0; i < stripped.length; i++) {
     const c = stripped[i]!;
-    if (c === "A" || c === "T" || c === "G" || c === "C" || c === "U") {
+    if (c in IUPAC_DNA_COMPLEMENT) {
       cleaned += c;
     } else {
       hadInvalidChars = true;
@@ -63,21 +104,19 @@ export function sanitizeOligoSequence(raw: string): {
 
 export function reverseComplement(sequence: string): string {
   const { cleaned } = sanitizeOligoSequence(sequence);
-  const isRna = cleaned.includes("U");
+  const isRna = cleaned.includes("U") && !cleaned.includes("T");
   let out = "";
   for (let i = cleaned.length - 1; i >= 0; i--) {
     const c = cleaned[i]!;
-    if (c === "A") out += isRna ? "U" : "T";
-    else if (c === "T" || c === "U") out += "A";
-    else if (c === "G") out += "C";
-    else if (c === "C") out += "G";
+    const comp = IUPAC_DNA_COMPLEMENT[c] ?? "N";
+    out += isRna && comp === "T" ? "U" : comp;
   }
   return out;
 }
 
 /**
  * Computes primer/oligonucleotide biophysical metrics matching native Yavanna BioEntityPopover.
- * Includes optional Na+ salt adjustment relative to the 50 mM Na+ baseline.
+ * Supports all 16 IUPAC degenerate bases and optional Na+ salt adjustment relative to 50 mM Na+.
  */
 export function analyzeOligo(
   sequence: string,
@@ -92,6 +131,9 @@ export function analyzeOligo(
   let countU = 0;
   let countG = 0;
   let countC = 0;
+  let countDegenerate = 0;
+  let effGC = 0;
+  let effAT = 0;
 
   for (let i = 0; i < n; i++) {
     const c = cleaned[i]!;
@@ -100,20 +142,25 @@ export function analyzeOligo(
     else if (c === "U") countU++;
     else if (c === "G") countG++;
     else if (c === "C") countC++;
+    else countDegenerate++;
+
+    const gcFrac = IUPAC_GC_FRACTION[c] ?? 0.5;
+    effGC += gcFrac;
+    effAT += 1 - gcFrac;
   }
 
-  const isRna = countU > 0;
-  const countTU = countT + countU;
-  const gcPercent = n > 0 ? ((countG + countC) / n) * 100.0 : 0.0;
+  const isMixed = countT > 0 && countU > 0;
+  const isRna = countU > 0 && countT === 0;
+  const gcPercent = n > 0 ? (effGC / n) * 100.0 : 0.0;
 
   let tmCelsius = 0.0;
   if (n > 0) {
     if (n < 14) {
-      // Wallace Rule
-      tmCelsius = 2.0 * (countA + countTU) + 4.0 * (countG + countC);
+      // Wallace Rule (degenerate-aware)
+      tmCelsius = 2.0 * effAT + 4.0 * effGC;
     } else {
       // Salt-adjusted Marmur-Doty (baseline 50 mM Na+) + Howley/Schildkraut salt correction
-      const baseTm = 64.9 + (41.0 * (countG + countC - 16.4)) / n;
+      const baseTm = 64.9 + (41.0 * (effGC - 16.4)) / n;
       const saltAdj =
         Math.abs(naMm - 50) > 1e-6 ? 16.6 * Math.log10(naMm / 50.0) : 0.0;
       tmCelsius = baseTm + saltAdj;
@@ -122,19 +169,24 @@ export function analyzeOligo(
 
   let mw = 0.0;
   if (n > 0) {
+    const countTU = countT + countU;
     if (isRna) {
+      // Average RNA NMP weight for degenerate positions: (329.21+306.17+345.21+305.18)/4 = 321.44
       mw =
         countA * 329.21 +
         countTU * 306.17 +
         countG * 345.21 +
-        countC * 305.18 -
+        countC * 305.18 +
+        countDegenerate * 321.44 -
         61.96;
     } else {
+      // Average DNA dNMP weight for degenerate positions: (313.21+304.2+329.21+289.18)/4 = 308.95
       mw =
         countA * 313.21 +
         countTU * 304.2 +
         countG * 329.21 +
-        countC * 289.18 -
+        countC * 289.18 +
+        countDegenerate * 308.95 -
         61.96;
     }
     if (mw < 0) mw = 0;
@@ -142,6 +194,7 @@ export function analyzeOligo(
 
   const revComp = reverseComplement(cleaned);
   const optimalForQpcr =
+    !isMixed &&
     n >= 16 &&
     n <= 30 &&
     gcPercent >= 40.0 &&
@@ -157,7 +210,7 @@ export function analyzeOligo(
           "| :--- | :--- |",
           `| **Forward Sequence (5' → 3')** | \`5'-${cleaned}-3'\` |`,
           `| **Reverse Complement (5' → 3')** | \`5'-${revComp}-3'\` |`,
-          `| **Length ($N$)** | ${n} nt |`,
+          `| **Length ($N$)** | ${n} nt${isMixed ? " (Warning: mixed T+U bases)" : ""} |`,
           `| **GC Content** | ${gcPercent.toFixed(1)}% |`,
           `| **Estimated $T_m$ (${naMm} mM Na⁺)** | ${tmCelsius.toFixed(1)} °C |`,
           `| **Molecular Weight (${isRna ? "ssRNA" : "ssDNA"})** | ${mw.toFixed(1)} Da |`,
@@ -168,8 +221,9 @@ export function analyzeOligo(
     reverseComplement: revComp,
     length: n,
     isRna,
+    isMixed,
     hadInvalidChars,
-    counts: { A: countA, T: countT, G: countG, C: countC, U: countU },
+    counts: { A: countA, T: countT, G: countG, C: countC, U: countU, degenerate: countDegenerate },
     gcPercent: Number(gcPercent.toFixed(2)),
     tmCelsius: Number(tmCelsius.toFixed(2)),
     molecularWeightDa: Number(mw.toFixed(2)),
@@ -188,12 +242,25 @@ export function calculateDdCt(
   targetCtrl: number,
   refCtrl: number
 ): QpcrResult {
+  const inputs = [targetTreat, refTreat, targetCtrl, refCtrl];
+  if (inputs.some((v) => !Number.isFinite(v) || v <= 0 || v > 60)) {
+    return {
+      valid: false,
+      error: "All Ct values must be finite numbers in (0, 60].",
+      deltaCtTreat: 0,
+      deltaCtControl: 0,
+      deltaDeltaCt: 0,
+      foldChange: 0,
+      log2FoldChange: 0,
+    };
+  }
   const deltaCtTreat = targetTreat - refTreat;
   const deltaCtControl = targetCtrl - refCtrl;
   const deltaDeltaCt = deltaCtTreat - deltaCtControl;
   const foldChange = Math.pow(2, -deltaDeltaCt);
   const log2FoldChange = -deltaDeltaCt;
   return {
+    valid: true,
     deltaCtTreat: Number(deltaCtTreat.toFixed(4)),
     deltaCtControl: Number(deltaCtControl.toFixed(4)),
     deltaDeltaCt: Number(deltaDeltaCt.toFixed(4)),

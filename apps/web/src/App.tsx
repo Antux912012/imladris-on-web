@@ -129,6 +129,25 @@ export function App() {
     addPlots,
     setEnvVariables,
     applyStoredAppearance,
+    showShareModal,
+    showPluginModal,
+    showHistoryModal,
+    showAdminModal,
+    showClassroomModal,
+    showSignModal,
+    showResearchHubModal,
+    showPreferencesModal,
+    showCommandPaletteModal,
+    showShortcutsModal,
+    showOnboardingTourModal,
+    showQualModal,
+    showScientificModal,
+    showMathChemModal,
+    showMermaidModal,
+    showTemplatesModal,
+    showHelpHubModal,
+    dataGridTarget,
+    showGitHubModal,
   } = useWorkspaceStore();
   const [booting, setBooting] = useState(true);
 
@@ -352,29 +371,31 @@ export function App() {
         }}
       />
       <Suspense fallback={null}>
-        <ShareWorkspaceModal onJoinedWorkspace={loadWorkspaces} />
-        <PluginBrowserModal />
-        <HistoryModal
-          onRestored={(content) =>
-            useWorkspaceStore.getState().replaceEditorContent(content)
-          }
-        />
-        <AdminPanelModal />
-        <ClassroomModal />
-        <ComplianceSignModal />
-        <ResearchHubModal />
-        <PreferencesModal />
-        <CommandPaletteModal />
-        <ShortcutsModal />
-        <OnboardingTourModal />
-        <QualWorkbenchModal />
-        <ScientificStudiosModal />
-        <MathChemStudioModal />
-        <MermaidFlowStudioModal />
-        <TemplatesModal />
-        <HelpHubModal />
-        <DataGridModal />
-        <GitHubRepoModal onWorkspaceChanged={loadWorkspaces} />
+        {showShareModal && <ShareWorkspaceModal onJoinedWorkspace={loadWorkspaces} />}
+        {showPluginModal && <PluginBrowserModal />}
+        {showHistoryModal && (
+          <HistoryModal
+            onRestored={(content) =>
+              useWorkspaceStore.getState().replaceEditorContent(content)
+            }
+          />
+        )}
+        {showAdminModal && <AdminPanelModal />}
+        {showClassroomModal && <ClassroomModal />}
+        {showSignModal && <ComplianceSignModal />}
+        {showResearchHubModal && <ResearchHubModal />}
+        {showPreferencesModal && <PreferencesModal />}
+        {showCommandPaletteModal && <CommandPaletteModal />}
+        {showShortcutsModal && <ShortcutsModal />}
+        {showOnboardingTourModal && <OnboardingTourModal />}
+        {showQualModal && <QualWorkbenchModal />}
+        {showScientificModal && <ScientificStudiosModal />}
+        {showMathChemModal && <MathChemStudioModal />}
+        {showMermaidModal && <MermaidFlowStudioModal />}
+        {showTemplatesModal && <TemplatesModal />}
+        {showHelpHubModal && <HelpHubModal />}
+        {dataGridTarget && <DataGridModal />}
+        {showGitHubModal && <GitHubRepoModal onWorkspaceChanged={loadWorkspaces} />}
       </Suspense>
       <DemoUpgradeModal />
     </div>

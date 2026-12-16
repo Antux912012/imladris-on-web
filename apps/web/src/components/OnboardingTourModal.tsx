@@ -46,9 +46,9 @@ const SLIDES = [
   },
   {
     icon: FlaskConical,
-    title: "Scientific & Clinical Studios",
+    title: "Bioconductor, Toolchains & Scientific Studios",
     description:
-      "Purpose-built interactive studios bridge biostatistics, molecular biology, structural proteomics, and cloud bioinformatics straight into your manuscript.",
+      "Bioconductor (BiocManager, DESeq2, GenomicRanges, limma) and Python 3.12 scientific toolchains are enabled by default alongside domain studios.",
     highlights: [
       "Elbereth: ICH E9 sample size, SVG power curves, and CDISC ADSL/ADTTE code synthesis",
       "Yavanna & Taniquetil: Oligo Tm/ΔΔCt calculators, UniProt/Ensembl lookup, AlphaFold pLDDT tracks",
@@ -68,9 +68,9 @@ const SLIDES = [
   },
   {
     icon: Sparkles,
-    title: "Elrond AI & Clinical Governance",
+    title: "Elrond AI, Accessibility & Governance",
     description:
-      "Collaborate with Elrond AI using Direct Editor Writing diffs (Ctrl+Shift+E), protect sensitive study data with the PHI/PII Data Lock, and export Markdown reviewer rebuttals.",
+      "Configure local Ollama or opt-in cloud AI providers (OpenAI-compatible, Anthropic Claude) with PHI/PII scrubbing, Web Speech TTS/STT, and WCAG controls.",
     highlights: [
       "Direct Editor Writing preserves Quarto #| chunk options with side-by-side diff approval",
       "DataGrid Viewer inspects .csv, .tsv, .vcf, .bed, .gtf and live session DataFrames",

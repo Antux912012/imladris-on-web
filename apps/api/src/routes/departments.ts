@@ -108,6 +108,17 @@ export async function registerDepartmentRoutes(
       const user = await requireAuth(req, reply, db, config);
       if (!user) return;
 
+      if (user.systemRole !== "ADMIN") {
+        const [membership] = await db
+          .select({ role: departmentMembers.role })
+          .from(departmentMembers)
+          .where(and(eq(departmentMembers.departmentId, req.params.id), eq(departmentMembers.userId, user.id)))
+          .limit(1);
+        if (!membership) {
+          return reply.code(403).send({ error: "Department membership required" });
+        }
+      }
+
       const rows = await db
         .select({
           userId: users.id,

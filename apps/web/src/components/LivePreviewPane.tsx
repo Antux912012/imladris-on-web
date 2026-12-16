@@ -14,6 +14,15 @@ function stripFrontmatter(src: string): string {
   return src.slice(end + 4).trimStart();
 }
 
+function sanitizePreviewHtml(rawHtml: string): string {
+  return rawHtml
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+    .replace(/<(iframe|object|embed|form|base)\b[^>]*>.*?<\/\1>/gi, "")
+    .replace(/<(iframe|object|embed|meta|base)\b[^>]*\/?>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(["'])\s*javascript:[^"']*\2/gi, '$1=$2#$2');
+}
+
 function renderMathAndMarkdown(raw: string, dark: boolean): string {
   let text = stripFrontmatter(raw);
 
@@ -48,7 +57,7 @@ function renderMathAndMarkdown(raw: string, dark: boolean): string {
     }
   });
 
-  const bodyHtml = marked.parse(text, { async: false }) as string;
+  const bodyHtml = sanitizePreviewHtml(marked.parse(text, { async: false }) as string);
   const bg = dark ? "#1e1e1e" : "#ffffff";
   const fg = dark ? "#eeeeee" : "#2e3436";
   const codeBg = dark ? "#2a2a2a" : "#f3f3f3";
@@ -60,6 +69,7 @@ function renderMathAndMarkdown(raw: string, dark: boolean): string {
 <html>
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" />
 <style>
   body {
     font-family: system-ui, -apple-system, sans-serif;
@@ -102,13 +112,13 @@ export function LivePreviewPane() {
   const isRtf = Boolean(activeFilePath?.toLowerCase().endsWith(".rtf"));
   const srcDoc = useMemo(() => {
     if (isRawHtml) {
-      return debouncedContent;
+      return sanitizePreviewHtml(debouncedContent);
     }
     if (isRtf) {
       const dark = theme === "dark";
       const bg = dark ? "#1e1e1e" : "#ffffff";
       const fg = dark ? "#eeeeee" : "#2e3436";
-      return `<!doctype html><html><head><meta charset="utf-8" /><style>body{font-family:system-ui,sans-serif;line-height:1.6;max-width:780px;margin:0 auto;padding:24px;color:${fg};background:${bg};}</style></head><body>${parseRtfToHtml(debouncedContent)}</body></html>`;
+      return `<!doctype html><html><head><meta charset="utf-8" /><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" /><style>body{font-family:system-ui,sans-serif;line-height:1.6;max-width:780px;margin:0 auto;padding:24px;color:${fg};background:${bg};}</style></head><body>${sanitizePreviewHtml(parseRtfToHtml(debouncedContent))}</body></html>`;
     }
     return renderMathAndMarkdown(debouncedContent, theme === "dark");
   }, [debouncedContent, isRawHtml, isRtf, theme]);
@@ -116,7 +126,7 @@ export function LivePreviewPane() {
   return (
     <iframe
       title="Imladris Live Preview"
-      sandbox={isRawHtml ? "allow-scripts" : ""}
+      sandbox=""
       srcDoc={srcDoc}
       className="h-full w-full border-0"
       style={{ backgroundColor: "var(--bg-surface)" }}

@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
+# SPDX-License-Identifier: Apache-2.0
+# Compact single-container Compose file for Docker Compose & Podman Compose.
+# Usage:
+#   docker compose -f compose.compact.yaml up -d --build
+#   podman compose -f compose.compact.yaml up -d --build
+
+services:
+  imladris:
+    build:
+      context: .
+      dockerfile: Containerfile
+    image: ghcr.io/antux912012/imladris-on-web:latest
+    restart: unless-stopped
+    ports:
+      - "${IMLADRIS_PORT:-8080}:8080"
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      IMLADRIS_MODE: ${IMLADRIS_MODE:-local}
+      AUTH_MODE: ${AUTH_MODE:-team}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@imladris.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Administrator}
+      AI_ALLOW_CLOUD: ${AI_ALLOW_CLOUD:-false}
+    volumes:
+      - imladris_data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  imladris_data:

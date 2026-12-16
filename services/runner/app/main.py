@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Literal
@@ -20,9 +21,24 @@ sessions = SessionManager()
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     get_runner_secret()  # Fail fast in vps mode if secret is invalid
+
+    async def _prune_loop() -> None:
+        while True:
+            await asyncio.sleep(120)
+            try:
+                await sessions.prune_idle()
+            except Exception:
+                pass
+
+    prune_task = asyncio.create_task(_prune_loop())
     try:
         yield
     finally:
+        prune_task.cancel()
+        try:
+            await prune_task
+        except asyncio.CancelledError:
+            pass
         await sessions.close_all()
 
 

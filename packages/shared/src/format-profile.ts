@@ -17,7 +17,10 @@ export type DocumentLanguageId =
   | "tsv"
   | "plaintext"
   | "rproj"
-  | "bibtex";
+  | "bibtex"
+  | "nextflow"
+  | "snakemake"
+  | "css";
 
 export interface FormatProfile {
   id: DocumentLanguageId;
@@ -177,6 +180,36 @@ const PROFILES: Record<string, FormatProfile> = {
     label: "BibTeX Bibliography",
     workbenchMode: "focus",
     citationStyle: "bibtex",
+    supportsChunks: false,
+    defaultEngine: null,
+    previewable: false,
+  },
+  ".nf": {
+    id: "nextflow",
+    extension: ".nf",
+    label: "Nextflow Pipeline",
+    workbenchMode: "rstudio",
+    citationStyle: "none",
+    supportsChunks: false,
+    defaultEngine: "bash",
+    previewable: false,
+  },
+  ".smk": {
+    id: "snakemake",
+    extension: ".smk",
+    label: "Snakemake Workflow",
+    workbenchMode: "rstudio",
+    citationStyle: "none",
+    supportsChunks: false,
+    defaultEngine: "python",
+    previewable: false,
+  },
+  ".css": {
+    id: "css",
+    extension: ".css",
+    label: "Stylesheet (CSS)",
+    workbenchMode: "focus",
+    citationStyle: "none",
     supportsChunks: false,
     defaultEngine: null,
     previewable: false,

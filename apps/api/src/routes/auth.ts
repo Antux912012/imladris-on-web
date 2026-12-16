@@ -135,6 +135,18 @@ export async function registerAuthRoutes(
       createdAt,
     });
 
+    if (parsed.data.inviteToken) {
+      await db
+        .update(inviteTokens)
+        .set({ useCount: sql`${inviteTokens.useCount} + 1` })
+        .where(
+          and(
+            eq(inviteTokens.token, parsed.data.inviteToken),
+            lt(inviteTokens.useCount, inviteTokens.maxUses)
+          )
+        );
+    }
+
     const token = await signSessionToken(
       { sub: id, email, displayName },
       config.jwtSecret

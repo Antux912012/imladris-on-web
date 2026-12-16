@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import crypto from "node:crypto";
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { and, count, desc, eq } from "drizzle-orm";
@@ -22,10 +23,21 @@ const SignDocumentBody = z.object({
 });
 
 function resolveSafeDocPath(workspacesRoot: string, workspaceId: string, relPath: string): string {
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(workspaceId)) {
+    throw new Error("Invalid workspace identifier");
+  }
   const wsRoot = path.resolve(workspacesRoot, workspaceId);
-  const resolved = path.resolve(wsRoot, relPath);
-  if (!resolved.startsWith(wsRoot + path.sep) && resolved !== wsRoot) {
+  const realRoot = fsSync.existsSync(wsRoot) ? fsSync.realpathSync(wsRoot) : wsRoot;
+  const resolved = path.resolve(realRoot, relPath);
+  if (!resolved.startsWith(realRoot + path.sep) && resolved !== realRoot) {
     throw new Error("Path traversal blocked");
+  }
+  if (fsSync.existsSync(resolved)) {
+    const realTarget = fsSync.realpathSync(resolved);
+    if (!realTarget.startsWith(realRoot + path.sep) && realTarget !== realRoot) {
+      throw new Error("Symlink escape blocked");
+    }
+    return realTarget;
   }
   return resolved;
 }

@@ -37,11 +37,11 @@ const DEFAULT_TOOLCHAINS = [
   },
   {
     id: "r-44-bioc",
-    name: "R 4.4 + Tidyverse & Bioconductor",
+    name: "R 4.4 + Tidyverse & Bioconductor (Default)",
     language: "r",
     imageRef: "ghcr.io/antux912012/imladris-runner-r44:latest",
-    packagesJson: JSON.stringify(["r-base=4.4", "tidyverse", "survival", "ggplot2", "BiocManager"]),
-    isDefault: false,
+    packagesJson: JSON.stringify(["r-base=4.4", "tidyverse", "survival", "ggplot2", "BiocManager", "DESeq2", "GenomicRanges", "limma"]),
+    isDefault: true,
   },
   {
     id: "julia-111",

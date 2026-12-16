@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
@@ -270,11 +270,26 @@ export async function registerClassroomRoutes(
     }
   );
 
+  async function getCourseRole(db: AppDb, courseId: string, userId: string): Promise<string | null> {
+    const [enrollment] = await db
+      .select({ role: courseEnrollments.role })
+      .from(courseEnrollments)
+      .where(and(eq(courseEnrollments.courseId, courseId), eq(courseEnrollments.userId, userId)))
+      .limit(1);
+    return enrollment?.role ?? null;
+  }
+
   app.get<{ Params: { courseId: string } }>(
     "/api/classroom/courses/:courseId/assignments",
     async (req, reply) => {
       const user = await requireAuth(req, reply, db, config);
       if (!user) return;
+
+      const role = await getCourseRole(db, req.params.courseId, user.id);
+      if (!role && user.systemRole !== "ADMIN") {
+        return reply.code(403).send({ error: "Course enrollment required" });
+      }
+      const isStaff = user.systemRole === "ADMIN" || role === "INSTRUCTOR" || role === "TA";
 
       const list = await db
         .select()
@@ -282,22 +297,34 @@ export async function registerClassroomRoutes(
         .where(eq(assignments.courseId, req.params.courseId))
         .orderBy(desc(assignments.createdAt));
 
-      const subs = await db
-        .select({
-          id: assignmentSubmissions.id,
-          assignmentId: assignmentSubmissions.assignmentId,
-          studentId: assignmentSubmissions.studentId,
-          studentEmail: users.email,
-          studentName: users.displayName,
-          workspaceId: assignmentSubmissions.workspaceId,
-          status: assignmentSubmissions.status,
-          grade: assignmentSubmissions.grade,
-          feedback: assignmentSubmissions.feedback,
-          snapshotHash: assignmentSubmissions.snapshotHash,
-          submittedAt: assignmentSubmissions.submittedAt,
-        })
-        .from(assignmentSubmissions)
-        .innerJoin(users, eq(assignmentSubmissions.studentId, users.id));
+      const assignmentIds = list.map((a) => a.id);
+      const subs =
+        assignmentIds.length === 0
+          ? []
+          : await db
+              .select({
+                id: assignmentSubmissions.id,
+                assignmentId: assignmentSubmissions.assignmentId,
+                studentId: assignmentSubmissions.studentId,
+                studentEmail: users.email,
+                studentName: users.displayName,
+                workspaceId: assignmentSubmissions.workspaceId,
+                status: assignmentSubmissions.status,
+                grade: assignmentSubmissions.grade,
+                feedback: assignmentSubmissions.feedback,
+                snapshotHash: assignmentSubmissions.snapshotHash,
+                submittedAt: assignmentSubmissions.submittedAt,
+              })
+              .from(assignmentSubmissions)
+              .innerJoin(users, eq(assignmentSubmissions.studentId, users.id))
+              .where(
+                isStaff
+                  ? inArray(assignmentSubmissions.assignmentId, assignmentIds)
+                  : and(
+                      inArray(assignmentSubmissions.assignmentId, assignmentIds),
+                      eq(assignmentSubmissions.studentId, user.id)
+                    )
+              );
 
       return reply.send({
         assignments: list.map((a) => ({
@@ -322,6 +349,11 @@ export async function registerClassroomRoutes(
         .limit(1);
       if (!course) {
         return reply.code(404).send({ error: "Course not found" });
+      }
+
+      const role = await getCourseRole(db, req.params.courseId, user.id);
+      if (user.systemRole !== "ADMIN" && role !== "INSTRUCTOR" && role !== "TA" && course.instructorId !== user.id) {
+        return reply.code(403).send({ error: "Instructor or TA role required to create assignments" });
       }
 
       const parsed = CreateAssignmentBody.safeParse(req.body);
@@ -489,6 +521,19 @@ export async function registerClassroomRoutes(
         return reply.code(404).send({ error: "Submission not found" });
       }
 
+      const [assignment] = await db
+        .select({ courseId: assignments.courseId })
+        .from(assignments)
+        .where(eq(assignments.id, sub.assignmentId))
+        .limit(1);
+      if (!assignment) {
+        return reply.code(404).send({ error: "Assignment not found" });
+      }
+      const role = await getCourseRole(db, assignment.courseId, user.id);
+      if (user.systemRole !== "ADMIN" && role !== "INSTRUCTOR" && role !== "TA") {
+        return reply.code(403).send({ error: "Instructor or TA role required to grade submissions" });
+      }
+
       await db
         .update(assignmentSubmissions)
         .set({
@@ -513,6 +558,9 @@ export async function registerClassroomRoutes(
   app.post("/api/classroom/lti/launch", async (req, reply) => {
     const user = await requireAuth(req, reply, db, config);
     if (!user) return;
+    if (user.systemRole !== "ADMIN") {
+      return reply.code(403).send({ error: "Signed LTI 1.3 platform gateway or admin role required" });
+    }
 
     const parsed = LtiLaunchBody.safeParse(req.body);
     if (!parsed.success) {

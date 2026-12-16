@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
+import dns from "node:dns/promises";
+import net from "node:net";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { BioEntityRecord } from "@imladris/shared";
@@ -24,17 +26,39 @@ function isLocalhostHost(hostname: string): boolean {
   return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
 }
 
+function isPrivateOrLoopbackIp(ip: string): boolean {
+  const lower = ip.toLowerCase();
+  if (lower.startsWith("::ffff:")) {
+    return isPrivateOrLoopbackIp(lower.slice(7));
+  }
+  if (net.isIPv4(lower)) {
+    const parts = lower.split(".").map((n) => Number(n));
+    const [a = 0, b = 0] = parts;
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(lower)) {
+    if (lower === "::1" || lower === "::") return true;
+    if (lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return true;
+  }
+  return false;
+}
+
 function isBlockedPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase();
-  if (isLocalhostHost(h)) return false;
-  // Block link-local cloud metadata and RFC1918 private IPs for SSRF hardening
+  const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isLocalhostHost(h) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE === "1") {
+    return false;
+  }
   if (
-    h.startsWith("169.254.") ||
-    h.startsWith("10.") ||
-    h.startsWith("0.") ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
-    h.startsWith("192.168.") ||
-    h === "metadata.google.internal"
+    isLocalhostHost(h) ||
+    isPrivateOrLoopbackIp(h) ||
+    h === "metadata.google.internal" ||
+    h.endsWith(".local") ||
+    h.endsWith(".internal")
   ) {
     return true;
   }
@@ -57,10 +81,10 @@ export function validateExternalBridgeUrl(rawUrl: string): {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return { ok: false, error: "Only HTTP(S) URLs are supported" };
   }
-  if (parsed.protocol === "http:" && !isLocalhostHost(parsed.hostname)) {
+  if (parsed.protocol === "http:" && !(isLocalhostHost(parsed.hostname) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE === "1")) {
     return {
       ok: false,
-      error: "Non-local Galaxy servers must use HTTPS (HTTP is only permitted for localhost)",
+      error: "Non-local bridge servers must use HTTPS",
     };
   }
   if (isBlockedPrivateHost(parsed.hostname)) {
@@ -70,6 +94,30 @@ export function validateExternalBridgeUrl(rawUrl: string): {
     };
   }
   return { ok: true, url: parsed };
+}
+
+export async function validateResolvedBridgeUrl(rawUrl: string): Promise<
+  { ok: true; url: URL } | { ok: false; error: string }
+> {
+  const base = validateExternalBridgeUrl(rawUrl);
+  if (!base.ok) return base;
+  const host = base.url.hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(host)) {
+    return isPrivateOrLoopbackIp(host) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE !== "1"
+      ? { ok: false, error: "Resolved IP is blocked by SSRF security policy" }
+      : base;
+  }
+  try {
+    const records = await dns.lookup(host, { all: true });
+    for (const rec of records) {
+      if (isPrivateOrLoopbackIp(rec.address) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE !== "1") {
+        return { ok: false, error: "Target DNS resolves to a private/loopback IP" };
+      }
+    }
+  } catch {
+    return { ok: false, error: "Unable to resolve target host" };
+  }
+  return base;
 }
 
 function parseUniProtEntry(obj: Record<string, unknown>, apiUrl: string): BioEntityRecord {
@@ -366,7 +414,7 @@ export async function registerBridgeRoutes(
       return reply.code(400).send({ error: "Invalid Galaxy histories request payload" });
     }
 
-    const validated = validateExternalBridgeUrl(parsed.data.serverUrl);
+    const validated = await validateResolvedBridgeUrl(parsed.data.serverUrl);
     if (!validated.ok) {
       return reply.code(400).send({ error: validated.error });
     }
@@ -378,6 +426,7 @@ export async function registerBridgeRoutes(
           "x-api-key": parsed.data.apiKey,
           Accept: "application/json",
         },
+        redirect: "error",
         signal: AbortSignal.timeout(15000),
       });
       if (resp.status === 401 || resp.status === 403) {
@@ -414,7 +463,7 @@ export async function registerBridgeRoutes(
       return reply.code(400).send({ error: "Invalid Galaxy datasets request payload" });
     }
 
-    const validated = validateExternalBridgeUrl(parsed.data.serverUrl);
+    const validated = await validateResolvedBridgeUrl(parsed.data.serverUrl);
     if (!validated.ok) {
       return reply.code(400).send({ error: validated.error });
     }
@@ -427,6 +476,7 @@ export async function registerBridgeRoutes(
           "x-api-key": parsed.data.apiKey,
           Accept: "application/json",
         },
+        redirect: "error",
         signal: AbortSignal.timeout(15000),
       });
       if (resp.status === 401 || resp.status === 403) {

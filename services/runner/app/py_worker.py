@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import io
 import json
@@ -73,23 +74,41 @@ def _inspect_ns(ns: dict[str, object]) -> list[dict[str, object]]:
     return items[:100]
 
 
-def _extract_tabular(val: Any) -> tuple[list[str], list[list[str]]] | None:
+def _extract_tabular(
+    val: Any,
+    row_offset: int = 0,
+    row_limit: int | None = None,
+    col_offset: int = 0,
+    col_limit: int | None = None,
+) -> tuple[list[str], list[list[str]], int, int] | None:
     # AnnData -> inspect .obs DataFrame
     if hasattr(val, "obs") and hasattr(getattr(val, "obs"), "columns"):
         val = getattr(val, "obs")
 
     # Polars DataFrame
     if type(val).__module__.startswith("polars") and hasattr(val, "columns") and hasattr(val, "rows"):
-        cols = [str(c) for c in val.columns]
-        raw_rows = val.rows()
+        all_cols = [str(c) for c in val.columns]
+        total_rows = int(val.height) if hasattr(val, "height") else len(val)
+        total_cols = len(all_cols)
+        c_slice = all_cols[col_offset : col_offset + col_limit] if col_limit is not None else all_cols
+        sub = val.select(c_slice) if col_limit is not None else val
+        if row_limit is not None:
+            sub = sub.slice(row_offset, row_limit)
+        raw_rows = sub.rows()
         rows = [["" if cell is None else str(cell) for cell in r] for r in raw_rows]
-        return cols, rows
+        return c_slice, rows, total_rows, total_cols
 
     # Pandas DataFrame
     if hasattr(val, "columns") and hasattr(val, "iloc") and hasattr(val, "to_numpy"):
-        cols = [str(c) for c in list(val.columns)]
+        all_cols = [str(c) for c in list(val.columns)]
+        total_rows = int(val.shape[0])
+        total_cols = len(all_cols)
+        r_end = None if row_limit is None else row_offset + row_limit
+        c_end = None if col_limit is None else col_offset + col_limit
+        sub = val.iloc[row_offset:r_end, col_offset:c_end] if (row_limit is not None or col_limit is not None) else val
+        cols = [str(c) for c in list(sub.columns)]
         rows: list[list[str]] = []
-        for r in val.itertuples(index=False, name=None):
+        for r in sub.itertuples(index=False, name=None):
             row_strs: list[str] = []
             for cell in r:
                 if cell is None:
@@ -99,26 +118,33 @@ def _extract_tabular(val: Any) -> tuple[list[str], list[list[str]]] | None:
                 else:
                     row_strs.append(str(cell))
             rows.append(row_strs)
-        return cols, rows
+        return cols, rows, total_rows, total_cols
 
     # NumPy 2D ndarray
     if getattr(val, "ndim", 0) == 2 and hasattr(val, "tolist") and hasattr(val, "shape"):
         shp = val.shape
-        ncols = int(shp[1])
-        cols = [f"col_{i}" for i in range(ncols)]
-        data = val.tolist()
+        total_rows = int(shp[0])
+        total_cols = int(shp[1])
+        r_end = total_rows if row_limit is None else row_offset + row_limit
+        c_end = total_cols if col_limit is None else col_offset + col_limit
+        cols = [f"col_{i}" for i in range(col_offset, min(c_end, total_cols))]
+        data = val[row_offset:r_end, col_offset:c_end].tolist()
         rows = [[str(cell) for cell in r] for r in data]
-        return cols, rows
+        return cols, rows, total_rows, total_cols
 
     # List of dicts
     if isinstance(val, list) and len(val) > 0 and isinstance(val[0], dict):
-        cols = list(dict.fromkeys(str(k) for item in val if isinstance(item, dict) for k in item.keys()))
+        all_cols = list(dict.fromkeys(str(k) for item in val if isinstance(item, dict) for k in item.keys()))
+        total_rows = len(val)
+        total_cols = len(all_cols)
+        c_slice = all_cols[col_offset : col_offset + col_limit] if col_limit is not None else all_cols
+        r_end = total_rows if row_limit is None else row_offset + row_limit
         rows = [
-            ["" if item.get(c) is None else str(item.get(c)) for c in cols]
-            for item in val
+            ["" if item.get(c) is None else str(item.get(c)) for c in c_slice]
+            for item in val[row_offset:r_end]
             if isinstance(item, dict)
         ]
-        return cols, rows
+        return c_slice, rows, total_rows, total_cols
 
     return None
 
@@ -187,6 +213,38 @@ def _handle_inspect(ns: dict[str, object], req: dict[str, Any]) -> dict[str, obj
     if not var_name or var_name not in ns:
         return {"ok": False, "error": f"Variable '{var_name}' not found in Python session"}
 
+    search = str(req.get("search") or "").strip().lower()
+    sort_by = req.get("sortBy")
+    row_offset = max(0, int(req.get("rowOffset", 0)))
+    row_limit = max(1, min(1000, int(req.get("rowLimit", 100))))
+    col_offset = max(0, int(req.get("colOffset", 0)))
+    col_limit = max(1, min(200, int(req.get("colLimit", 50))))
+
+    if not search and not (isinstance(sort_by, str) and sort_by):
+        fast = _extract_tabular(
+            ns[var_name],
+            row_offset=row_offset,
+            row_limit=row_limit,
+            col_offset=col_offset,
+            col_limit=col_limit,
+        )
+        if fast is None:
+            return {
+                "ok": False,
+                "error": f"Variable '{var_name}' ({type(ns[var_name]).__name__}) is not a supported tabular object",
+            }
+        page_cols, page_rows, total_rows, total_cols = fast
+        return {
+            "ok": True,
+            "varName": var_name,
+            "totalRows": total_rows,
+            "filteredRows": total_rows,
+            "totalCols": total_cols,
+            "columns": page_cols,
+            "rows": page_rows,
+            "stats": _compute_col_stats(page_cols, page_rows),
+        }
+
     extracted = _extract_tabular(ns[var_name])
     if extracted is None:
         return {
@@ -194,18 +252,14 @@ def _handle_inspect(ns: dict[str, object], req: dict[str, Any]) -> dict[str, obj
             "error": f"Variable '{var_name}' ({type(ns[var_name]).__name__}) is not a supported tabular object",
         }
 
-    all_cols, all_rows = extracted
-    total_rows = len(all_rows)
-    total_cols = len(all_cols)
+    all_cols, all_rows, total_rows, total_cols = extracted
 
-    search = str(req.get("search") or "").strip().lower()
     filtered = (
         [r for r in all_rows if any(search in cell.lower() for cell in r)]
         if search
         else list(all_rows)
     )
 
-    sort_by = req.get("sortBy")
     sort_dir = str(req.get("sortDir") or "asc").lower()
     if isinstance(sort_by, str) and sort_by in all_cols:
         sidx = all_cols.index(sort_by)
@@ -281,8 +335,30 @@ def _capture_plots() -> list[str]:
     return plots
 
 
+class _BoundedStringIO(io.StringIO):
+    def __init__(self, limit: int = _MAX_OUTPUT_CHARS) -> None:
+        super().__init__()
+        self._limit = limit
+        self._len = 0
+        self._truncated = False
+
+    def write(self, s: str) -> int:
+        if self._truncated:
+            return len(s)
+        rem = self._limit - self._len
+        if len(s) <= rem:
+            self._len += len(s)
+            return super().write(s)
+        if rem > 0:
+            super().write(s[:rem])
+            self._len += rem
+        super().write("\n...[output truncated]")
+        self._truncated = True
+        return len(s)
+
+
 def _truncate(text: str) -> str:
-    if len(text) <= _MAX_OUTPUT_CHARS:
+    if len(text) <= _MAX_OUTPUT_CHARS or text.endswith("\n...[output truncated]"):
         return text
     return text[:_MAX_OUTPUT_CHARS] + "\n...[output truncated]"
 
@@ -303,13 +379,22 @@ def main() -> None:
             continue
 
         code = str(req.get("code", ""))
-        out_buf = io.StringIO()
-        err_buf = io.StringIO()
+        out_buf = _BoundedStringIO()
+        err_buf = _BoundedStringIO()
         ok = True
         try:
-            compiled = compile(code, "<imladris-cell>", "exec")
+            tree = ast.parse(code, "<imladris-cell>", "exec")
             with redirect_stdout(out_buf), redirect_stderr(err_buf):
-                exec(compiled, ns, ns)
+                if tree.body and isinstance(tree.body[-1], ast.Expr):
+                    last_expr = ast.Expression(body=tree.body[-1].value)
+                    if len(tree.body) > 1:
+                        prefix = ast.Module(body=tree.body[:-1], type_ignores=[])
+                        exec(compile(prefix, "<imladris-cell>", "exec"), ns, ns)
+                    val = eval(compile(last_expr, "<imladris-cell>", "eval"), ns, ns)
+                    if val is not None:
+                        print(repr(val))
+                else:
+                    exec(compile(tree, "<imladris-cell>", "exec"), ns, ns)
         except Exception:
             ok = False
             traceback.print_exc(file=err_buf)

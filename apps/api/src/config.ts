@@ -88,7 +88,10 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     ...overrides,
   };
 
-  if (resolved.mode === "vps") {
+  if (
+    process.env.NODE_ENV !== "test" &&
+    (resolved.mode === "vps" || resolved.authMode === "team" || resolved.host === "0.0.0.0")
+  ) {
     const insecureSecrets = new Set([
       DEFAULT_DEV_JWT,
       DEFAULT_DEV_RUNNER,

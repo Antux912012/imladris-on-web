@@ -125,14 +125,26 @@ async def export_document(
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                 cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
             )
-            await asyncio.wait_for(p1.communicate(), timeout=60)
+            try:
+                await asyncio.wait_for(p1.communicate(), timeout=60)
+            except asyncio.TimeoutError:
+                p1.kill()
+                await p1.wait()
+                tmp_pptx.unlink(missing_ok=True)
+                raise HTTPException(status_code=504, detail="Pandoc PPTX export timed out")
             if p1.returncode == 0 and tmp_pptx.is_file():
                 p2 = await asyncio.create_subprocess_exec(
                     soffice_bin, "--headless", "--convert-to", "odp", "--outdir", str(out_dir), str(tmp_pptx),
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
                 )
-                await asyncio.wait_for(p2.communicate(), timeout=60)
+                try:
+                    await asyncio.wait_for(p2.communicate(), timeout=60)
+                except asyncio.TimeoutError:
+                    p2.kill()
+                    await p2.wait()
+                    tmp_pptx.unlink(missing_ok=True)
+                    raise HTTPException(status_code=504, detail="LibreOffice ODP export timed out")
                 gen_odp = out_dir / f"{stem}.tmp.odp"
                 if gen_odp.is_file():
                     gen_odp.replace(out_path)
@@ -147,36 +159,98 @@ async def export_document(
             "provenance": provenance if include_provenance else None,
         }
 
-    pandoc_bin = shutil.which("pandoc")
-    if pandoc_bin:
-        pandoc_fmt = "revealjs" if export_format == "revealjs" else export_format
-        cmd = [pandoc_bin, str(src), "-t", pandoc_fmt, "-s", "-o", str(out_path)]
+    src_ext = src.suffix.lower()
+    quarto_bin = shutil.which("quarto")
+    rscript_bin = shutil.which("Rscript")
+
+    if quarto_bin and src_ext in (".qmd", ".ipynb") and export_format in ("html", "pdf", "docx", "revealjs"):
         proc = await asyncio.create_subprocess_exec(
-            *cmd,
+            quarto_bin,
+            "render",
+            str(src),
+            "--to",
+            export_format,
+            "--output-dir",
+            str(out_dir),
+            "--output",
+            out_path.name,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace_dir),
             env=sanitize_env(workspace_dir),
         )
         try:
-            _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=60)
+            _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
         except asyncio.TimeoutError:
             proc.kill()
             await proc.wait()
-            raise HTTPException(status_code=504, detail="Pandoc export timed out")
-        if proc.returncode != 0:
+            raise HTTPException(status_code=504, detail="Quarto render timed out")
+        if proc.returncode != 0 or not out_path.is_file():
             raise HTTPException(
                 status_code=500,
-                detail=f"Pandoc export failed: {stderr_b.decode('utf-8', errors='replace')[:1000]}",
+                detail=f"Quarto export failed: {stderr_b.decode('utf-8', errors='replace')[:1000]}",
             )
-    elif export_format == "html":
-        text = html.escape(src.read_text(encoding="utf-8"))
-        out_path.write_text(
-            f"<!doctype html><html><head><meta charset='utf-8'></head><body><pre>{text}</pre></body></html>",
-            encoding="utf-8",
+    elif rscript_bin and src_ext == ".rmd" and export_format in ("html", "pdf", "docx"):
+        rmd_fmt = {"html": "html_document", "pdf": "pdf_document", "docx": "word_document"}[export_format]
+        render_expr = (
+            "args <- commandArgs(trailingOnly=TRUE); "
+            "rmarkdown::render(args[1], output_format=args[2], output_dir=args[3], output_file=args[4], quiet=TRUE)"
         )
+        proc = await asyncio.create_subprocess_exec(
+            rscript_bin,
+            "-e",
+            render_expr,
+            str(src),
+            rmd_fmt,
+            str(out_dir),
+            out_path.name,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(workspace_dir),
+            env=sanitize_env(workspace_dir),
+        )
+        try:
+            _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise HTTPException(status_code=504, detail="R Markdown render timed out")
+        if proc.returncode != 0 or not out_path.is_file():
+            raise HTTPException(
+                status_code=500,
+                detail=f"R Markdown export failed: {stderr_b.decode('utf-8', errors='replace')[:1000]}",
+            )
     else:
-        raise HTTPException(status_code=500, detail="Pandoc is not installed")
+        pandoc_bin = shutil.which("pandoc")
+        if pandoc_bin:
+            pandoc_fmt = "revealjs" if export_format == "revealjs" else export_format
+            cmd = [pandoc_bin, str(src), "-t", pandoc_fmt, "-s", "-o", str(out_path)]
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=str(workspace_dir),
+                env=sanitize_env(workspace_dir),
+            )
+            try:
+                _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=60)
+            except asyncio.TimeoutError:
+                proc.kill()
+                await proc.wait()
+                raise HTTPException(status_code=504, detail="Pandoc export timed out")
+            if proc.returncode != 0:
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Pandoc export failed: {stderr_b.decode('utf-8', errors='replace')[:1000]}",
+                )
+        elif export_format == "html":
+            text = html.escape(src.read_text(encoding="utf-8"))
+            out_path.write_text(
+                f"<!doctype html><html><head><meta charset='utf-8'></head><body><pre>{text}</pre></body></html>",
+                encoding="utf-8",
+            )
+        else:
+            raise HTTPException(status_code=500, detail="Pandoc is not installed")
 
     rel_out = out_path.relative_to(workspace_dir).as_posix()
     return {

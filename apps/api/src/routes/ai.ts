@@ -90,150 +90,210 @@ function summarizeLineDiff(before: string, after: string): string {
   return `+${added} / -${removed} lines (${bLines.length} total)`;
 }
 
+function scrubPhiPii(text: string): string {
+  return text
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED-SSN]")
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED-EMAIL]")
+    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "[REDACTED-PHONE]")
+    .replace(/\bMRN[:\s#-]*[A-Za-z0-9-]{5,}\b/gi, "[REDACTED-MRN]");
+}
+
+async function callAiModel(
+  config: AppConfig,
+  provider: "local" | "cloud",
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  model?: string,
+  temperature?: number
+): Promise<string> {
+  if (provider === "local") {
+    const resp = await fetch(`${config.aiLocalUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: model ?? "llama3.2",
+        messages,
+        stream: false,
+        ...(temperature !== undefined ? { options: { temperature } } : {}),
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!resp.ok) {
+      throw new Error(`Local AI provider returned HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as {
+      message?: { content?: string };
+      response?: string;
+    };
+    return data.message?.content ?? data.response ?? "";
+  }
+
+  const apiKey = process.env.AI_CLOUD_API_KEY?.trim();
+  if (!apiKey) {
+    throw new Error("Cloud AI requires AI_CLOUD_API_KEY on the server");
+  }
+  const cloudProvider = (process.env.AI_CLOUD_PROVIDER ?? "openai").toLowerCase();
+  if (cloudProvider === "anthropic") {
+    const sys = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+    const nonSys = messages.filter((m) => m.role !== "system");
+    const resp = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: model ?? "claude-3-5-sonnet-latest",
+        max_tokens: 2048,
+        ...(sys ? { system: sys } : {}),
+        messages: nonSys,
+      }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!resp.ok) throw new Error(`Anthropic API returned HTTP ${resp.status}`);
+    const data = (await resp.json()) as { content?: Array<{ text?: string }> };
+    return data.content?.[0]?.text ?? "";
+  }
+
+  const baseUrl = (process.env.AI_CLOUD_URL ?? "https://api.openai.com/v1").replace(/\/+$/, "");
+  const resp = await fetch(`${baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model: model ?? process.env.AI_CLOUD_MODEL ?? "gpt-4o-mini",
+      messages,
+      ...(temperature !== undefined ? { temperature } : {}),
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (!resp.ok) throw new Error(`Cloud AI API returned HTTP ${resp.status}`);
+  const data = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
 export async function registerAiRoutes(
   app: FastifyInstance,
   db: AppDb,
   config: AppConfig
 ): Promise<void> {
-  app.post("/api/ai/chat", async (req, reply) => {
-    const user = await requireAuth(req, reply, db, config);
-    if (!user) return;
+  app.post(
+    "/api/ai/chat",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const user = await requireAuth(req, reply, db, config);
+      if (!user) return;
 
-    const parsed = ChatBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Invalid chat payload" });
-    }
+      const parsed = ChatBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "Invalid chat payload" });
+      }
 
-    if (parsed.data.provider === "cloud" && parsed.data.phiLock) {
-      return reply.code(403).send({
-        error: "Cloud AI providers are blocked while PHI/HIPAA Lock is enabled",
-      });
-    }
+      if (parsed.data.provider === "cloud" && parsed.data.phiLock) {
+        return reply.code(403).send({
+          error: "Cloud AI providers are blocked while PHI/HIPAA Lock is enabled",
+        });
+      }
 
-    if (parsed.data.provider === "cloud" && !config.aiAllowCloud) {
-      return reply.code(403).send({
-        error: "Cloud AI providers are disabled by server policy (AI_ALLOW_CLOUD=false)",
-      });
-    }
+      if (parsed.data.provider === "cloud" && (config.airGappedMode || !config.aiAllowCloud)) {
+        return reply.code(403).send({
+          error: "Cloud AI providers are disabled by server policy",
+        });
+      }
 
-    if (parsed.data.provider === "local") {
+      const safeMessages = parsed.data.phiLock
+        ? parsed.data.messages.map((m) => ({ ...m, content: scrubPhiPii(m.content) }))
+        : parsed.data.messages;
+
       try {
-        const resp = await fetch(`${config.aiLocalUrl}/api/chat`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: parsed.data.model ?? "llama3.2",
-            messages: parsed.data.messages,
-            stream: false,
-            ...(parsed.data.temperature !== undefined
-              ? { options: { temperature: parsed.data.temperature } }
-              : {}),
-          }),
-          signal: AbortSignal.timeout(30000),
-        });
-        if (!resp.ok) {
-          return reply.code(502).send({
-            error: `Local AI provider returned HTTP ${resp.status}`,
-          });
-        }
-        const data = (await resp.json()) as {
-          message?: { content?: string };
-          response?: string;
-        };
+        const replyText = await callAiModel(
+          config,
+          parsed.data.provider,
+          safeMessages,
+          parsed.data.model,
+          parsed.data.temperature
+        );
         return reply.send({
-          reply: data.message?.content ?? data.response ?? "",
-          provider: "local",
+          reply: replyText,
+          provider: parsed.data.provider,
         });
-      } catch {
+      } catch (err) {
         return reply.code(502).send({
-          error: "Local Ollama instance unreachable or timed out",
+          error: err instanceof Error ? err.message : "AI provider unreachable",
         });
       }
     }
+  );
 
-    return reply.code(501).send({
-      error: "Cloud AI provider adapter requires server-side API key configuration",
-    });
-  });
+  app.post(
+    "/api/ai/direct-edit",
+    { config: { rateLimit: { max: 30, timeWindow: "1 minute" } } },
+    async (req, reply) => {
+      const user = await requireAuth(req, reply, db, config);
+      if (!user) return;
 
-  app.post("/api/ai/direct-edit", async (req, reply) => {
-    const user = await requireAuth(req, reply, db, config);
-    if (!user) return;
+      const parsed = DirectEditBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "Invalid direct-edit payload" });
+      }
 
-    const parsed = DirectEditBody.safeParse(req.body);
-    if (!parsed.success) {
-      return reply.code(400).send({ error: "Invalid direct-edit payload" });
-    }
+      if (parsed.data.provider === "cloud" && parsed.data.phiLock) {
+        return reply.code(403).send({
+          error: "Cloud AI providers are blocked while PHI/HIPAA Lock is enabled",
+        });
+      }
 
-    if (parsed.data.provider === "cloud" && parsed.data.phiLock) {
-      return reply.code(403).send({
-        error: "Cloud AI providers are blocked while PHI/HIPAA Lock is enabled",
-      });
-    }
+      if (parsed.data.provider === "cloud" && (config.airGappedMode || !config.aiAllowCloud)) {
+        return reply.code(403).send({
+          error: "Cloud AI providers are disabled by server policy",
+        });
+      }
 
-    if (parsed.data.provider === "cloud" && !config.aiAllowCloud) {
-      return reply.code(403).send({
-        error: "Cloud AI providers are disabled by server policy (AI_ALLOW_CLOUD=false)",
-      });
-    }
+      const { preservedOptions, bodyCode } = splitQuartoOptions(
+        parsed.data.code,
+        parsed.data.quartoOptions
+      );
 
-    if (parsed.data.provider !== "local") {
-      return reply.code(501).send({
-        error: "Cloud AI provider adapter requires server-side API key configuration",
-      });
-    }
+      const safeInstruction = parsed.data.phiLock
+        ? scrubPhiPii(parsed.data.instruction)
+        : parsed.data.instruction;
+      const safeBodyCode = parsed.data.phiLock ? scrubPhiPii(bodyCode) : bodyCode;
 
-    const { preservedOptions, bodyCode } = splitQuartoOptions(
-      parsed.data.code,
-      parsed.data.quartoOptions
-    );
+      const systemPrompt = `You are a scientific coding assistant editing a ${parsed.data.language} code chunk. Return ONLY the updated code body with no markdown fences and no #| Quarto options.`;
+      const userPrompt = `Instruction: ${safeInstruction}\n\nCurrent ${parsed.data.language} code:\n${safeBodyCode}`;
 
-    const systemPrompt = `You are a scientific coding assistant editing a ${parsed.data.language} code chunk. Return ONLY the updated code body with no markdown fences and no #| Quarto options.`;
-    const userPrompt = `Instruction: ${parsed.data.instruction}\n\nCurrent ${parsed.data.language} code:\n${bodyCode}`;
-
-    try {
-      const resp = await fetch(`${config.aiLocalUrl}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: parsed.data.model ?? "llama3.2",
-          messages: [
+      try {
+        const rawOutput = await callAiModel(
+          config,
+          parsed.data.provider,
+          [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
-          stream: false,
-          ...(parsed.data.temperature !== undefined
-            ? { options: { temperature: parsed.data.temperature } }
-            : {}),
-        }),
-        signal: AbortSignal.timeout(30000),
-      });
-      if (!resp.ok) {
+          parsed.data.model,
+          parsed.data.temperature
+        );
+        const cleanedBody = stripFencesAndOptions(rawOutput);
+        const editedCode =
+          preservedOptions.length > 0
+            ? `${preservedOptions.join("\n")}\n${cleanedBody}`
+            : cleanedBody;
+        const diffSummary = summarizeLineDiff(bodyCode, cleanedBody);
+
+        return reply.send({
+          editedCode,
+          diffSummary,
+          preservedOptions,
+        });
+      } catch (err) {
         return reply.code(502).send({
-          error: `Local AI provider returned HTTP ${resp.status}`,
+          error: err instanceof Error ? err.message : "AI provider unreachable",
         });
       }
-      const data = (await resp.json()) as {
-        message?: { content?: string };
-        response?: string;
-      };
-      const rawOutput = data.message?.content ?? data.response ?? "";
-      const cleanedBody = stripFencesAndOptions(rawOutput);
-      const editedCode =
-        preservedOptions.length > 0
-          ? `${preservedOptions.join("\n")}\n${cleanedBody}`
-          : cleanedBody;
-      const diffSummary = summarizeLineDiff(bodyCode, cleanedBody);
-
-      return reply.send({
-        editedCode,
-        diffSummary,
-        preservedOptions,
-      });
-    } catch {
-      return reply.code(502).send({
-        error: "Local Ollama instance unreachable or timed out",
-      });
     }
-  });
+  );
 }

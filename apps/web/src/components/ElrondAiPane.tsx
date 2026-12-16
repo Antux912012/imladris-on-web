@@ -66,6 +66,7 @@ export function ElrondAiPane() {
   } = useWorkspaceStore();
 
   const [mode, setMode] = useState<"chat" | "direct">("chat");
+  const [provider, setProvider] = useState<"local" | "cloud">("local");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [temperature, setTemperature] = useState(0.2);
@@ -116,7 +117,7 @@ export function ElrondAiPane() {
           },
           ...nextMessages,
         ],
-        "local",
+        phiLock ? "local" : provider,
         undefined,
         { temperature, phiLock }
       );
@@ -162,7 +163,7 @@ export function ElrondAiPane() {
         instruction: directInstruction.trim(),
         code: targetCode,
         language: lang,
-        provider: "local",
+        provider: phiLock ? "local" : provider,
         temperature,
         phiLock,
       });
@@ -232,6 +233,25 @@ export function ElrondAiPane() {
         </div>
 
         <div className="flex items-center gap-2">
+          <select
+            value={phiLock ? "local" : provider}
+            disabled={phiLock}
+            onChange={(e) => setProvider(e.target.value as "local" | "cloud")}
+            title={
+              phiLock
+                ? "PHI/PII Lock forces local-only inference"
+                : "Select AI inference provider"
+            }
+            className="rounded px-1.5 py-0.5 text-[11px] outline-none disabled:opacity-60"
+            style={{
+              backgroundColor: "var(--bg-window)",
+              color: "var(--fg-primary)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            <option value="local">Local AI</option>
+            <option value="cloud">Cloud AI</option>
+          </select>
           <label className="flex items-center gap-1" title="Sampling Temperature">
             <span style={{ color: "var(--fg-muted)" }}>T={temperature.toFixed(1)}</span>
             <input

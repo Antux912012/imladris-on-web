@@ -15,11 +15,43 @@ interface ResolvedCitation {
 }
 
 export function CitationsPane() {
-  const { insertIntoEditor } = useWorkspaceStore();
+  const {
+    insertIntoEditor,
+    activeWorkspace,
+    appendConsole,
+    setFiles,
+  } = useWorkspaceStore();
   const [queryId, setQueryId] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<ResolvedCitation[]>([]);
+
+  async function handleSaveToBib(cit: ResolvedCitation) {
+    if (!activeWorkspace) return;
+    try {
+      let existing = "";
+      try {
+        const res = await api.readFile(activeWorkspace.id, "references.bib");
+        existing = res.content;
+      } catch {
+        existing = "";
+      }
+      if (existing.includes(`{${cit.key},`)) {
+        appendConsole("info", `Citation @${cit.key} already in references.bib.`);
+        return;
+      }
+      const next = (existing ? existing.trimEnd() + "\n\n" : "") + cit.bibtex.trim() + "\n";
+      await api.writeFile(activeWorkspace.id, {
+        path: "references.bib",
+        content: next,
+      });
+      const filesRes = await api.listFiles(activeWorkspace.id);
+      setFiles(filesRes.files);
+      appendConsole("info", `Saved @${cit.key} to references.bib.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save BibTeX");
+    }
+  }
 
   async function handleResolve(e: FormEvent) {
     e.preventDefault();
@@ -101,6 +133,19 @@ export function CitationsPane() {
                 >
                   <Plus className="h-3 w-3" /> Insert @{cit.key}
                 </button>
+                {activeWorkspace && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveToBib(cit)}
+                    className="rounded px-2 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-surface)",
+                      border: "1px solid var(--border-subtle)",
+                    }}
+                  >
+                    Save to .bib
+                  </button>
+                )}
               </div>
             </div>
           ))
