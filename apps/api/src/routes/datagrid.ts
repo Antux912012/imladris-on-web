@@ -50,7 +50,7 @@ export async function registerDataGridRoutes(
 
     // Live kernel DataFrame inspection mode
     if (query.varName && query.varName.trim()) {
-      const { sessionKey } = await resolveSessionContext(db, id, auth.user.id);
+      const { sessionKey, toolchainId } = await resolveSessionContext(db, id, auth.user.id);
       try {
         const resp = await fetch(`${config.runnerUrl}/inspect-dataframe`, {
           method: "POST",
@@ -65,6 +65,7 @@ export async function registerDataGridRoutes(
             rowLimit,
             colOffset,
             colLimit,
+            ...(toolchainId ? { toolchainId } : {}),
             ...(query.sortBy ? { sortBy: query.sortBy, sortDir } : {}),
             ...(query.search ? { search: query.search } : {}),
           }),

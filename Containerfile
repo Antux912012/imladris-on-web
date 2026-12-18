@@ -66,7 +66,9 @@ COPY infra/compact/entrypoint.sh /app/entrypoint.sh
 RUN groupadd -g 10001 imladris && useradd -u 10001 -g 10001 -m imladris \
   && chmod +x /app/entrypoint.sh \
   && mkdir -p /data/db /data/workspaces \
-  && chown -R 10001:10001 /data /repo /app /var/www/imladris /var/log/nginx
+  && chown -R root:root /repo /app /var/www/imladris \
+  && chmod -R a+rX,go-w /repo /app /var/www/imladris \
+  && chown -R 10001:10001 /data /var/log/nginx
 
 USER 10001:10001
 EXPOSE 8080

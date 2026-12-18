@@ -81,13 +81,15 @@ export function validateExternalBridgeUrl(rawUrl: string): {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     return { ok: false, error: "Only HTTP(S) URLs are supported" };
   }
-  if (parsed.protocol === "http:" && !(isLocalhostHost(parsed.hostname) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE === "1")) {
+  const allowLocal =
+    isLocalhostHost(parsed.hostname) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE === "1";
+  if (parsed.protocol === "http:" && !allowLocal) {
     return {
       ok: false,
       error: "Non-local bridge servers must use HTTPS",
     };
   }
-  if (isBlockedPrivateHost(parsed.hostname)) {
+  if (!allowLocal && isBlockedPrivateHost(parsed.hostname)) {
     return {
       ok: false,
       error: "Target host is blocked by SSRF security policy",
@@ -101,16 +103,21 @@ export async function validateResolvedBridgeUrl(rawUrl: string): Promise<
 > {
   const base = validateExternalBridgeUrl(rawUrl);
   if (!base.ok) return base;
+  const allowLocal =
+    isLocalhostHost(base.url.hostname) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE === "1";
+  if (allowLocal) {
+    return base;
+  }
   const host = base.url.hostname.replace(/^\[|\]$/g, "");
   if (net.isIP(host)) {
-    return isPrivateOrLoopbackIp(host) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE !== "1"
+    return isPrivateOrLoopbackIp(host)
       ? { ok: false, error: "Resolved IP is blocked by SSRF security policy" }
       : base;
   }
   try {
     const records = await dns.lookup(host, { all: true });
     for (const rec of records) {
-      if (isPrivateOrLoopbackIp(rec.address) && process.env.IMLADRIS_ALLOW_LOCAL_BRIDGE !== "1") {
+      if (isPrivateOrLoopbackIp(rec.address)) {
         return { ok: false, error: "Target DNS resolves to a private/loopback IP" };
       }
     }

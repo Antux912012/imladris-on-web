@@ -21,7 +21,8 @@ services:
       AUTH_MODE: ${AUTH_MODE:-team}
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
-      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      TRUST_PROXY: ${TRUST_PROXY:-127.0.0.1}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@imladris.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Administrator}

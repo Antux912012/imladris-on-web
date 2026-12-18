@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
@@ -12,6 +12,7 @@ import type { AppDb } from "../db/client.js";
 import { commentMessages, commentThreads, reviewLinks, workspaces } from "../db/schema.js";
 import { requireWorkspacePermission } from "../auth/rbac.js";
 import { recordAuditEvent } from "../audit/logger.js";
+import { resolveSafeWorkspacePath } from "./files.js";
 
 const CreateReviewLinkBody = z.object({
   label: z.string().min(1).max(80).default("External Referee"),
@@ -127,11 +128,20 @@ export async function registerReviewRoutes(
       );
       if (!auth) return;
 
-      await db
+      const result = await db
         .update(reviewLinks)
         .set({ revoked: true })
-        .where(eq(reviewLinks.token, req.params.token));
+        .where(
+          and(
+            eq(reviewLinks.token, req.params.token),
+            eq(reviewLinks.workspaceId, req.params.id)
+          )
+        )
+        .returning({ token: reviewLinks.token });
 
+      if (result.length === 0) {
+        return reply.code(404).send({ error: "Review link not found" });
+      }
       return reply.send({ revoked: true });
     }
   );
@@ -160,10 +170,19 @@ export async function registerReviewRoutes(
     const wsDir = path.join(config.workspacesRoot, ws.id);
     const files: Array<{ path: string; content: string }> = [];
     try {
+      const MAX_FILE_BYTES = 512 * 1024;
+      const MAX_TOTAL_BYTES = 4 * 1024 * 1024;
+      let totalBytes = 0;
       const entries = await fs.readdir(wsDir, { withFileTypes: true });
       for (const ent of entries) {
         if (ent.isFile() && !ent.name.startsWith(".")) {
-          const content = await fs.readFile(path.join(wsDir, ent.name), "utf8");
+          const fullPath = path.join(wsDir, ent.name);
+          const st = await fs.lstat(fullPath);
+          if (st.isSymbolicLink() || st.size > MAX_FILE_BYTES || totalBytes + st.size > MAX_TOTAL_BYTES) {
+            continue;
+          }
+          totalBytes += st.size;
+          const content = await fs.readFile(fullPath, "utf8");
           files.push({
             path: ent.name,
             content: link.blindAuthors
@@ -198,6 +217,7 @@ export async function registerReviewRoutes(
 
   app.post<{ Params: { token: string } }>(
     "/api/review/:token/comments",
+    { config: { rateLimit: { max: 15, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const [link] = await db
         .select()
@@ -213,12 +233,23 @@ export async function registerReviewRoutes(
         return reply.code(400).send({ error: "Invalid review comment payload" });
       }
 
+      let normalizedRel = parsed.data.path;
+      try {
+        normalizedRel = resolveSafeWorkspacePath(
+          config.workspacesRoot,
+          link.workspaceId,
+          parsed.data.path
+        ).normalizedRel;
+      } catch {
+        return reply.code(400).send({ error: "Invalid document path" });
+      }
+
       const threadId = crypto.randomUUID();
       const now = Date.now();
       await db.insert(commentThreads).values({
         id: threadId,
         workspaceId: link.workspaceId,
-        relPath: parsed.data.path,
+        relPath: normalizedRel,
         anchorLine: parsed.data.anchorLine,
         anchorQuote: parsed.data.anchorQuote,
         resolved: false,

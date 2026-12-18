@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import platform
 import shutil
@@ -21,11 +22,12 @@ def compute_sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _detect_tool_version(cmd: list[str]) -> str | None:
+@functools.lru_cache(maxsize=16)
+def _detect_tool_version(cmd: tuple[str, ...]) -> str | None:
     if shutil.which(cmd[0]) is None:
         return None
     try:
-        out = subprocess.check_output(cmd, stderr=subprocess.STDOUT, timeout=3)
+        out = subprocess.check_output(list(cmd), stderr=subprocess.STDOUT, timeout=3)
         return out.decode("utf-8", errors="replace").splitlines()[0].strip()
     except Exception:
         return None
@@ -42,8 +44,8 @@ def build_provenance_record(
         "sourceSha256": compute_sha256(source_path),
         "generatedAtUtc": datetime.now(timezone.utc).isoformat(),
         "pythonVersion": sys.version.split()[0],
-        "rVersion": _detect_tool_version(["Rscript", "--version"]),
-        "pandocVersion": _detect_tool_version(["pandoc", "--version"]),
+        "rVersion": _detect_tool_version(("Rscript", "--version")),
+        "pandocVersion": _detect_tool_version(("pandoc", "--version")),
         "platform": platform.platform(),
         "variableCount": len(env_vars),
     }

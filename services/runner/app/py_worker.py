@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import math
+import os
 import sys
 import traceback
 from contextlib import redirect_stderr, redirect_stdout
@@ -236,13 +237,19 @@ def _handle_inspect(ns: dict[str, object], req: dict[str, Any]) -> dict[str, obj
         page_cols, page_rows, total_rows, total_cols = fast
         return {
             "ok": True,
-            "varName": var_name,
-            "totalRows": total_rows,
-            "filteredRows": total_rows,
-            "totalCols": total_cols,
-            "columns": page_cols,
-            "rows": page_rows,
-            "stats": _compute_col_stats(page_cols, page_rows),
+            "page": {
+                "format": "dataframe",
+                "columns": page_cols,
+                "totalColumns": total_cols,
+                "colOffset": col_offset,
+                "colLimit": col_limit,
+                "rows": page_rows,
+                "totalRows": total_rows,
+                "filteredRows": total_rows,
+                "rowOffset": row_offset,
+                "rowLimit": row_limit,
+                "columnStats": _compute_col_stats(page_cols, page_rows),
+            },
         }
 
     extracted = _extract_tabular(ns[var_name])
@@ -364,6 +371,12 @@ def _truncate(text: str) -> str:
 
 
 def main() -> None:
+    ipc_fd = os.dup(1)
+    devnull_fd = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull_fd, 1)
+    os.close(devnull_fd)
+    ipc_out = os.fdopen(ipc_fd, "w", encoding="utf-8", buffering=1)
+
     ns: dict[str, object] = {"__name__": "__main__"}
     for raw_line in sys.stdin:
         line = raw_line.strip()
@@ -374,8 +387,8 @@ def main() -> None:
 
         if op == "inspect":
             resp = _handle_inspect(ns, req)
-            sys.stdout.write(json.dumps(resp) + "\n")
-            sys.stdout.flush()
+            ipc_out.write(json.dumps(resp) + "\n")
+            ipc_out.flush()
             continue
 
         code = str(req.get("code", ""))
@@ -407,8 +420,8 @@ def main() -> None:
             "plots": plots,
             "env": _inspect_ns(ns),
         }
-        sys.stdout.write(json.dumps(resp) + "\n")
-        sys.stdout.flush()
+        ipc_out.write(json.dumps(resp) + "\n")
+        ipc_out.flush()
 
 
 if __name__ == "__main__":

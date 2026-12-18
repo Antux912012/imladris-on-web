@@ -104,7 +104,7 @@ export function parseGitHubWorkspaceId(
 
 export function loadGitHubSession(): GitHubSession | null {
   try {
-    const raw = localStorage.getItem(GH_SESSION_KEY);
+    const raw = sessionStorage.getItem(GH_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GitHubSession;
     return parsed?.token && parsed?.profile?.login ? parsed : null;
@@ -119,8 +119,9 @@ export function isGitHubMode(): boolean {
 
 function saveGitHubSession(session: GitHubSession | null): void {
   try {
-    if (session) localStorage.setItem(GH_SESSION_KEY, JSON.stringify(session));
-    else localStorage.removeItem(GH_SESSION_KEY);
+    if (session) sessionStorage.setItem(GH_SESSION_KEY, JSON.stringify(session));
+    else sessionStorage.removeItem(GH_SESSION_KEY);
+    localStorage.removeItem(GH_SESSION_KEY);
   } catch {
     // ignore storage errors
   }

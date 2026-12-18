@@ -35,11 +35,15 @@ def get_runner_secret() -> str:
     secret = os.environ.get(
         "RUNNER_SHARED_SECRET", "imladris-dev-runner-secret-change-in-prod"
     )
-    if os.environ.get("IMLADRIS_MODE") == "vps" and (
+    requires_strong = (
+        os.environ.get("IMLADRIS_MODE") == "vps"
+        or os.environ.get("AUTH_MODE") == "team"
+    )
+    if requires_strong and (
         secret in _INSECURE_DEFAULTS or len(secret) < 16
     ):
         raise RuntimeError(
-            "IMLADRIS_MODE=vps requires a strong RUNNER_SHARED_SECRET (>= 16 chars)"
+            "IMLADRIS_MODE=vps or AUTH_MODE=team requires a strong RUNNER_SHARED_SECRET (>= 16 chars)"
         )
     return secret
 

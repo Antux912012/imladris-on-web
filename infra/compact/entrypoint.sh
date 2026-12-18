@@ -22,8 +22,10 @@ fi
 
 if [ ! -f "$SECRETS_FILE" ]; then
   umask 077
+  escaped_jwt=$(printf '%s' "$JWT_SECRET" | sed "s/'/'\\\\''/g")
+  escaped_runner=$(printf '%s' "$RUNNER_SHARED_SECRET" | sed "s/'/'\\\\''/g")
   printf "export JWT_SECRET='%s'\nexport RUNNER_SHARED_SECRET='%s'\n" \
-    "$JWT_SECRET" "$RUNNER_SHARED_SECRET" > "$SECRETS_FILE"
+    "$escaped_jwt" "$escaped_runner" > "$SECRETS_FILE"
 fi
 
 export DATABASE_URL="${DATABASE_URL:-file:/data/db/imladris.sqlite}"

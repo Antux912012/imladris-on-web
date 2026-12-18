@@ -57,6 +57,7 @@ class ExecutePayload(BaseModel):
 
 class RestartPayload(BaseModel):
     sessionKey: str
+    toolchainId: str | None = None
 
 
 class ExportPayload(BaseModel):
@@ -76,6 +77,8 @@ class ExportPayload(BaseModel):
         "mallorn",
     ] = "html"
     includeProvenance: bool = True
+    allowExecute: bool = True
+    toolchainId: str | None = None
 
 
 class InspectDataFramePayload(BaseModel):
@@ -88,6 +91,11 @@ class InspectDataFramePayload(BaseModel):
     sortBy: str | None = None
     sortDir: Literal["asc", "desc"] = "asc"
     search: str | None = None
+    toolchainId: str | None = None
+
+
+def _session_key(session_key: str, toolchain_id: str | None) -> str:
+    return f"{session_key}:{toolchain_id}" if toolchain_id else session_key
 
 
 @app.get("/health")
@@ -99,11 +107,7 @@ async def health() -> dict[str, object]:
 async def execute_code(payload: ExecutePayload) -> dict[str, object]:
     await sessions.prune_idle()
     ws_dir = resolve_workspace_cwd(payload.workspaceId)
-    session_key = (
-        f"{payload.sessionKey}:{payload.toolchainId}"
-        if payload.toolchainId
-        else payload.sessionKey
-    )
+    session_key = _session_key(payload.sessionKey, payload.toolchainId)
     session = sessions.get_or_create(session_key, ws_dir)
     if payload.engine == "python":
         res = await session.execute_python(payload.code, payload.timeoutMs)
@@ -118,19 +122,19 @@ async def execute_code(payload: ExecutePayload) -> dict[str, object]:
 
 @app.post("/restart", dependencies=[Depends(verify_runner_secret)])
 async def restart_kernel(payload: RestartPayload) -> dict[str, object]:
-    await sessions.restart(payload.sessionKey)
+    await sessions.restart(_session_key(payload.sessionKey, payload.toolchainId))
     return {"ok": True}
 
 
 @app.get("/environment", dependencies=[Depends(verify_runner_secret)])
-async def get_environment(sessionKey: str) -> dict[str, object]:
-    session = sessions.get(sessionKey)
+async def get_environment(sessionKey: str, toolchainId: str | None = None) -> dict[str, object]:
+    session = sessions.get(_session_key(sessionKey, toolchainId))
     return {"variables": get_environment_snapshot(session)}
 
 
 @app.post("/inspect-dataframe", dependencies=[Depends(verify_runner_secret)])
 async def inspect_dataframe(payload: InspectDataFramePayload) -> dict[str, object]:
-    session = sessions.get(payload.sessionKey)
+    session = sessions.get(_session_key(payload.sessionKey, payload.toolchainId))
     return await inspect_dataframe_page(
         session=session,
         var_name=payload.varName,
@@ -147,7 +151,7 @@ async def inspect_dataframe(payload: InspectDataFramePayload) -> dict[str, objec
 @app.post("/export", dependencies=[Depends(verify_runner_secret)])
 async def export_doc(payload: ExportPayload) -> dict[str, object]:
     ws_dir = resolve_workspace_cwd(payload.workspaceId)
-    session = sessions.get(payload.sessionKey)
+    session = sessions.get(_session_key(payload.sessionKey, payload.toolchainId))
     env_vars = get_environment_snapshot(session)
     return await export_document(
         workspace_dir=ws_dir,
@@ -155,4 +159,5 @@ async def export_doc(payload: ExportPayload) -> dict[str, object]:
         export_format=payload.format,
         include_provenance=payload.includeProvenance,
         env_vars=env_vars,
+        allow_execute=payload.allowExecute,
     )

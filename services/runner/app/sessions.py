@@ -61,7 +61,13 @@ class KernelSession:
 
     async def _terminate_proc(self, proc: asyncio.subprocess.Process) -> None:
         if proc.returncode is None:
-            proc.kill()
+            try:
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except Exception:
+                proc.kill()
             try:
                 await proc.wait()
             except Exception:
@@ -85,6 +91,13 @@ class KernelSession:
                 import resource
                 resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
                 resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
+                mem_mb = int(os.environ.get("RUNNER_MAX_MEM_MB", "2048") or "2048")
+                if mem_mb > 0:
+                    mem_bytes = mem_mb * 1024 * 1024
+                    resource.setrlimit(resource.RLIMIT_DATA, (mem_bytes, mem_bytes))
+                max_nproc = int(os.environ.get("RUNNER_MAX_NPROC", "0") or "0")
+                if max_nproc > 0:
+                    resource.setrlimit(resource.RLIMIT_NPROC, (max_nproc, max_nproc))
             except Exception:
                 pass
 
@@ -98,6 +111,7 @@ class KernelSession:
             stderr=asyncio.subprocess.DEVNULL,
             limit=_STREAM_LIMIT,
             cwd=str(self.workspace_dir),
+            start_new_session=True,
             env=env,
             preexec_fn=_apply_limits,
         )
@@ -226,6 +240,17 @@ class KernelSession:
             if self.sql_conn is None:
                 self.sql_conn = sqlite3.connect(":memory:", check_same_thread=False)
 
+                def _sqlite_authorizer(action: int, arg1: str | None, arg2: str | None, db_name: str | None, trigger: str | None) -> int:
+                    if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+                        return sqlite3.SQLITE_DENY
+                    if action == sqlite3.SQLITE_PRAGMA:
+                        pragma_name = (arg1 or "").lower()
+                        if pragma_name not in {"table_info", "table_list", "pragma_list"} or arg2 is not None:
+                            return sqlite3.SQLITE_DENY
+                    return sqlite3.SQLITE_OK
+
+                self.sql_conn.set_authorizer(_sqlite_authorizer)
+
             conn = self.sql_conn
 
             def _run_sql() -> tuple[bool, str, str]:
@@ -252,6 +277,7 @@ class KernelSession:
                     asyncio.to_thread(_run_sql), timeout=max(0.1, timeout_ms / 1000.0)
                 )
             except asyncio.TimeoutError:
+                conn.interrupt()
                 ok = False
                 stdout = ""
                 stderr = f"SQL execution timed out after {timeout_ms} ms"

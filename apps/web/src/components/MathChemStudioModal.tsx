@@ -43,7 +43,12 @@ export function MathChemStudioModal() {
         throwOnError: false,
       });
     } catch {
-      return conversion.latex;
+      return conversion.latex
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
   }, [conversion.latex]);
 

@@ -19,7 +19,7 @@ import {
   workspaces,
 } from "../db/schema.js";
 import { hashPassword } from "../auth/password.js";
-import { requireAuth } from "../auth/rbac.js";
+import { requireAuth, requireWorkspacePermission } from "../auth/rbac.js";
 import { recordAuditEvent } from "../audit/logger.js";
 
 const CreateCourseBody = z.object({
@@ -68,15 +68,43 @@ async function copyWorkspaceFiles(
   targetWorkspaceId: string,
   fallbackTitle: string
 ): Promise<void> {
-  const targetDir = path.join(workspacesRoot, targetWorkspaceId);
+  const safeTargetId = path.basename(targetWorkspaceId);
+  if (!safeTargetId || safeTargetId !== targetWorkspaceId || safeTargetId === "." || safeTargetId === "..") {
+    throw new Error("Invalid target workspace ID");
+  }
+  const targetDir = path.join(workspacesRoot, safeTargetId);
   await fs.mkdir(targetDir, { recursive: true });
   if (sourceWorkspaceId) {
-    const sourceDir = path.join(workspacesRoot, sourceWorkspaceId);
-    try {
-      await fs.cp(sourceDir, targetDir, { recursive: true });
-      return;
-    } catch {
-      // Fall through to starter template
+    const safeSourceId = path.basename(sourceWorkspaceId);
+    if (safeSourceId && safeSourceId === sourceWorkspaceId && safeSourceId !== "." && safeSourceId !== "..") {
+      const sourceDir = path.join(workspacesRoot, safeSourceId);
+      try {
+        await fs.cp(sourceDir, targetDir, {
+          recursive: true,
+          dereference: false,
+          filter: async (src) => {
+            const rel = path.relative(sourceDir, src);
+            if (!rel) return true;
+            const segs = rel.split(path.sep);
+            if (
+              segs.some(
+                (s) =>
+                  s === ".git" ||
+                  s === ".imladris_tmp" ||
+                  s === ".imladris_exports" ||
+                  s.startsWith(".imladris-tmp")
+              )
+            ) {
+              return false;
+            }
+            const st = await fs.lstat(src).catch(() => null);
+            return st !== null && !st.isSymbolicLink();
+          },
+        });
+        return;
+      } catch {
+        // Fall through to starter template
+      }
     }
   }
   await fs.writeFile(
@@ -152,6 +180,18 @@ export async function registerClassroomRoutes(
     const parsed = CreateCourseBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid course payload" });
+    }
+
+    if (parsed.data.templateWorkspaceId) {
+      const tplAuth = await requireWorkspacePermission(
+        req,
+        reply,
+        db,
+        config,
+        parsed.data.templateWorkspaceId,
+        "read"
+      );
+      if (!tplAuth) return;
     }
 
     const id = crypto.randomUUID();
@@ -235,6 +275,19 @@ export async function registerClassroomRoutes(
           .where(eq(users.email, email))
           .limit(1);
         if (!u) {
+          if (user.systemRole !== "ADMIN" && config.registrationMode !== "open") {
+            return reply.code(403).send({
+              error: `User '${email}' does not exist and registrationMode is '${config.registrationMode}'`,
+            });
+          }
+          if (config.allowedEmailDomains.length > 0) {
+            const domain = email.split("@")[1] ?? "";
+            if (!config.allowedEmailDomains.includes(domain)) {
+              return reply.code(403).send({
+                error: `Email domain '${domain}' is not allowed`,
+              });
+            }
+          }
           const newId = crypto.randomUUID();
           const passwordHash = await hashPassword(crypto.randomBytes(18).toString("hex"));
           await db.insert(users).values({

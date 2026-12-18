@@ -79,6 +79,7 @@ async def export_document(
     export_format: str,
     include_provenance: bool,
     env_vars: list[dict[str, Any]],
+    allow_execute: bool = True,
 ) -> dict[str, Any]:
     src = resolve_safe_subpath(workspace_dir, source_rel_path)
     if not src.is_file():
@@ -90,6 +91,9 @@ async def export_document(
     out_dir = workspace_dir / ".imladris_exports"
     out_dir.mkdir(parents=True, exist_ok=True)
     stem = src.stem
+    if "/" in source_rel_path.replace("\\", "/").strip("/"):
+        rel_hash = hashlib.sha256(source_rel_path.encode("utf-8")).hexdigest()[:8]
+        stem = f"{stem}-{rel_hash}"
     suffix = ".revealjs.html" if export_format == "revealjs" else _FORMAT_EXT[export_format]
     out_path = out_dir / f"{stem}{suffix}"
 
@@ -163,8 +167,16 @@ async def export_document(
     quarto_bin = shutil.which("quarto")
     rscript_bin = shutil.which("Rscript")
 
+    def _apply_export_limits() -> None:
+        try:
+            import resource
+            resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
+            resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
+        except Exception:
+            pass
+
     if quarto_bin and src_ext in (".qmd", ".ipynb") and export_format in ("html", "pdf", "docx", "revealjs"):
-        proc = await asyncio.create_subprocess_exec(
+        quarto_args = [
             quarto_bin,
             "render",
             str(src),
@@ -174,15 +186,26 @@ async def export_document(
             str(out_dir),
             "--output",
             out_path.name,
+        ]
+        if not allow_execute:
+            quarto_args.append("--no-execute")
+        proc = await asyncio.create_subprocess_exec(
+            *quarto_args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace_dir),
             env=sanitize_env(workspace_dir),
+            start_new_session=True,
+            preexec_fn=_apply_export_limits,
         )
         try:
             _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
         except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                proc.kill()
             await proc.wait()
             raise HTTPException(status_code=504, detail="Quarto render timed out")
         if proc.returncode != 0 or not out_path.is_file():
@@ -190,7 +213,7 @@ async def export_document(
                 status_code=500,
                 detail=f"Quarto export failed: {stderr_b.decode('utf-8', errors='replace')[:1000]}",
             )
-    elif rscript_bin and src_ext == ".rmd" and export_format in ("html", "pdf", "docx"):
+    elif allow_execute and rscript_bin and src_ext == ".rmd" and export_format in ("html", "pdf", "docx"):
         rmd_fmt = {"html": "html_document", "pdf": "pdf_document", "docx": "word_document"}[export_format]
         render_expr = (
             "args <- commandArgs(trailingOnly=TRUE); "
@@ -208,11 +231,17 @@ async def export_document(
             stderr=asyncio.subprocess.PIPE,
             cwd=str(workspace_dir),
             env=sanitize_env(workspace_dir),
+            start_new_session=True,
+            preexec_fn=_apply_export_limits,
         )
         try:
             _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
         except asyncio.TimeoutError:
-            proc.kill()
+            try:
+                import signal
+                os.killpg(proc.pid, signal.SIGKILL)
+            except Exception:
+                proc.kill()
             await proc.wait()
             raise HTTPException(status_code=504, detail="R Markdown render timed out")
         if proc.returncode != 0 or not out_path.is_file():

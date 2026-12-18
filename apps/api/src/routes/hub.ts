@@ -16,6 +16,7 @@ import {
   zoteroLibraries,
 } from "../db/schema.js";
 import { requireAdmin, requireAuth } from "../auth/rbac.js";
+import { resolveSafeWorkspacePath } from "./files.js";
 
 const CreateTemplateBody = z.object({
   name: z.string().min(1).max(120),
@@ -140,13 +141,21 @@ export async function registerHubRoutes(
     return reply.code(201).send({ id, ...parsed.data });
   });
 
-  app.post<{ Params: { id: string }; Body: { name?: string } }>(
+  const InstantiateTemplateBody = z.object({
+    name: z.string().min(1).max(120).optional(),
+  });
+
+  app.post<{ Params: { id: string } }>(
     "/api/hub/templates/:id/instantiate",
     async (req, reply) => {
       const user = await requireAuth(req, reply, db, config);
       if (!user) return;
       if (user.systemRole !== "ADMIN" && user.accessLevel !== "FULL") {
         return reply.code(403).send({ error: "Insufficient access level to create workspaces" });
+      }
+      const bodyParsed = InstantiateTemplateBody.safeParse(req.body ?? {});
+      if (!bodyParsed.success) {
+        return reply.code(400).send({ error: "Invalid template instantiation payload" });
       }
 
       const [tpl] = await db
@@ -159,7 +168,7 @@ export async function registerHubRoutes(
       }
 
       const wsId = crypto.randomUUID();
-      const wsName = req.body?.name?.trim() || tpl.name;
+      const wsName = bodyParsed.data.name?.trim() || tpl.name;
       const slug = `${wsName.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}-${crypto.randomBytes(3).toString("hex")}`;
       const now = Date.now();
 
@@ -167,11 +176,9 @@ export async function registerHubRoutes(
       await fs.mkdir(wsDir, { recursive: true });
       const files = JSON.parse(tpl.filesJson || "[]") as Array<{ path: string; content: string }>;
       for (const f of files) {
-        const safePath = path.resolve(wsDir, f.path);
-        if (safePath.startsWith(wsDir + path.sep)) {
-          await fs.mkdir(path.dirname(safePath), { recursive: true });
-          await fs.writeFile(safePath, f.content, "utf8");
-        }
+        const { targetPath } = resolveSafeWorkspacePath(config.workspacesRoot, wsId, f.path);
+        await fs.mkdir(path.dirname(targetPath), { recursive: true });
+        await fs.writeFile(targetPath, f.content, "utf8");
       }
 
       await db.insert(workspaces).values({
@@ -214,8 +221,8 @@ export async function registerHubRoutes(
   });
 
   app.post("/api/hub/zotero/sync", async (req, reply) => {
-    const user = await requireAuth(req, reply, db, config);
-    if (!user) return;
+    const admin = await requireAdmin(req, reply, db, config);
+    if (!admin) return;
     const parsed = SyncZoteroBody.safeParse(req.body);
     if (!parsed.success) {
       return reply.code(400).send({ error: "Invalid Zotero sync payload" });

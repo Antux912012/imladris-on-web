@@ -1,0 +1,109 @@
+# SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
+# SPDX-License-Identifier: Apache-2.0
+# Rootless Podman Compose stack for Imladris on Web (multi-container topology).
+# Usage:
+#   podman compose -f podman-compose.yml up -d --build
+#   # Or with explicit env overrides:
+#   JWT_SECRET="$(openssl rand -hex 32)" RUNNER_SHARED_SECRET="$(openssl rand -hex 24)" podman compose -f podman-compose.yml up -d
+
+services:
+  imladris-db:
+    image: docker.io/library/postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-imladris}
+      POSTGRES_USER: ${POSTGRES_USER:-imladris}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-imladris-db-password}
+    volumes:
+      - imladris_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-imladris} -d ${POSTGRES_DB:-imladris}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - imladris-internal
+
+  imladris-web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${IMLADRIS_PORT:-8080}:80"
+    depends_on:
+      - imladris-api
+    networks:
+      - imladris-edge
+
+  imladris-api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      IMLADRIS_MODE: ${IMLADRIS_MODE:-local}
+      AUTH_MODE: ${AUTH_MODE:-team}
+      REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-32-chars}
+      SIGNATURE_HMAC_SECRET: ${SIGNATURE_HMAC_SECRET:-}
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-change-me-runner-secret}
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-imladris}:${POSTGRES_PASSWORD:-imladris-db-password}@imladris-db:5432/${POSTGRES_DB:-imladris}}
+      WORKSPACES_ROOT: /data/workspaces
+      RUNNER_URL: http://imladris-runner:9000
+      RUNNER_EXEC_TIMEOUT_MS: ${RUNNER_EXEC_TIMEOUT_MS:-60000}
+      AI_LOCAL_URL: ${AI_LOCAL_URL:-http://imladris-ollama:11434}
+      AI_ALLOW_CLOUD: ${AI_ALLOW_CLOUD:-false}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@imladris.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Administrator}
+    volumes:
+      - imladris_workspaces:/data/workspaces
+    depends_on:
+      imladris-db:
+        condition: service_healthy
+      imladris-runner:
+        condition: service_started
+    networks:
+      - imladris-edge
+      - imladris-internal
+
+  imladris-runner:
+    build:
+      context: .
+      dockerfile: services/runner/Dockerfile
+    restart: unless-stopped
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 4g
+    cpus: "2.0"
+    environment:
+      IMLADRIS_MODE: ${IMLADRIS_MODE:-local}
+      AUTH_MODE: ${AUTH_MODE:-team}
+      RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-change-me-runner-secret}
+      RUNNER_MAX_MEM_MB: ${RUNNER_MAX_MEM_MB:-2048}
+      WORKSPACES_ROOT: /data/workspaces
+    volumes:
+      - imladris_workspaces:/data/workspaces
+    networks:
+      - imladris-internal
+
+networks:
+  imladris-edge:
+    driver: bridge
+  imladris-internal:
+    driver: bridge
+    internal: true
+
+volumes:
+  imladris_pgdata:
+  imladris_workspaces:

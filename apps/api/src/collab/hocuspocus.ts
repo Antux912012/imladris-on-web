@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
+import { eq } from "drizzle-orm";
 import { Hocuspocus } from "@hocuspocus/server";
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
 import type { AppConfig } from "../config.js";
 import type { AppDb } from "../db/client.js";
+import { users } from "../db/schema.js";
 import { SESSION_COOKIE_NAME, verifySessionToken } from "../auth/jwt.js";
-import { getMemberRole, hasPermission } from "../auth/rbac.js";
+import { getMemberRole, hasAccessLevelPermission, hasPermission } from "../auth/rbac.js";
 import { resolveSafeWorkspacePath } from "../routes/files.js";
 import type { WorkspaceEventBus } from "../ws/events.js";
 import { loadDocumentToYDoc, persistYDocToDiskAndSnapshot } from "./disk-sync.js";
@@ -19,10 +21,27 @@ function parseCookieHeader(cookieHeader: string | undefined): Record<string, str
     const idx = part.indexOf("=");
     if (idx === -1) continue;
     const k = part.slice(0, idx).trim();
-    const v = decodeURIComponent(part.slice(idx + 1).trim());
+    const rawVal = part.slice(idx + 1).trim();
+    let v = rawVal;
+    try {
+      v = decodeURIComponent(rawVal);
+    } catch {
+      continue;
+    }
     if (k) result[k] = v;
   }
   return result;
+}
+
+function isAllowedWsOrigin(originHeader: string | undefined, config: AppConfig): boolean {
+  if (!originHeader) return true;
+  if (config.corsOrigins.includes(originHeader)) return true;
+  try {
+    const pub = new URL(config.publicUrl);
+    return new URL(originHeader).origin === pub.origin;
+  } catch {
+    return false;
+  }
 }
 
 interface CollabContext {
@@ -58,6 +77,10 @@ export function createHocuspocusServer(
     debounce: 300,
     maxDebounce: 1000,
     async onConnect(data) {
+      const origin = data.requestHeaders.origin as string | undefined;
+      if (!isAllowedWsOrigin(origin, config)) {
+        throw new Error("Origin not allowed");
+      }
       const cookies = parseCookieHeader(data.requestHeaders.cookie);
       const token = cookies[SESSION_COOKIE_NAME];
       if (!token) {
@@ -68,6 +91,19 @@ export function createHocuspocusServer(
         throw new Error("Invalid session token");
       }
 
+      const [dbUser] = await db
+        .select({
+          disabled: users.disabled,
+          systemRole: users.systemRole,
+          accessLevel: users.accessLevel,
+        })
+        .from(users)
+        .where(eq(users.id, payload.sub))
+        .limit(1);
+      if (!dbUser || dbUser.disabled) {
+        throw new Error("Account disabled or not found");
+      }
+
       const { workspaceId, relPath } = extractTarget(data.documentName, data.context);
       resolveSafeWorkspacePath(config.workspacesRoot, workspaceId, relPath);
 
@@ -76,7 +112,13 @@ export function createHocuspocusServer(
         throw new Error("Workspace access denied");
       }
 
-      data.connection.readOnly = !hasPermission(role, "edit");
+      const canEditByAccess =
+        dbUser.systemRole === "ADMIN" ||
+        hasAccessLevelPermission(
+          dbUser.accessLevel as "FULL" | "EDITOR" | "REVIEWER" | "VIEWER",
+          "edit"
+        );
+      data.connection.readOnly = !hasPermission(role, "edit") || !canEditByAccess;
       const ctx: CollabContext = {
         workspaceId,
         relPath,
@@ -140,7 +182,13 @@ export async function registerCollabRoutes(
         workspaceId: string;
         encodedRelPath: string;
       };
-      const relPath = decodeURIComponent(encodedRelPath);
+      let relPath = "";
+      try {
+        relPath = decodeURIComponent(encodedRelPath);
+      } catch {
+        socket.close(1008, "Malformed document path");
+        return;
+      }
       hocuspocus.handleConnection(
         socket as unknown as WebSocket,
         req.raw,

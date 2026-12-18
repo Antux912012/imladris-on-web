@@ -187,7 +187,11 @@ export async function registerDepartmentRoutes(
     }
   );
 
-  app.patch<{ Params: { id: string }; Body: { departmentId: string | null } }>(
+  const SetDepartmentBody = z.object({
+    departmentId: z.string().min(1).max(120).nullable(),
+  });
+
+  app.patch<{ Params: { id: string } }>(
     "/api/workspaces/:id/department",
     async (req, reply) => {
       const auth = await requireWorkspacePermission(
@@ -200,12 +204,44 @@ export async function registerDepartmentRoutes(
       );
       if (!auth) return;
 
+      const parsed = SetDepartmentBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: "Invalid department payload" });
+      }
+
+      const deptId = parsed.data.departmentId;
+      if (deptId !== null) {
+        const [dept] = await db
+          .select({ id: departments.id })
+          .from(departments)
+          .where(eq(departments.id, deptId))
+          .limit(1);
+        if (!dept) {
+          return reply.code(404).send({ error: "Department not found" });
+        }
+        if (auth.user.systemRole !== "ADMIN") {
+          const [membership] = await db
+            .select({ role: departmentMembers.role })
+            .from(departmentMembers)
+            .where(
+              and(
+                eq(departmentMembers.departmentId, deptId),
+                eq(departmentMembers.userId, auth.user.id)
+              )
+            )
+            .limit(1);
+          if (!membership) {
+            return reply.code(403).send({ error: "You must belong to that department" });
+          }
+        }
+      }
+
       await db
         .update(workspaces)
-        .set({ departmentId: req.body?.departmentId ?? null })
+        .set({ departmentId: deptId })
         .where(eq(workspaces.id, req.params.id));
 
-      return reply.send({ ok: true, departmentId: req.body?.departmentId ?? null });
+      return reply.send({ ok: true, departmentId: deptId });
     }
   );
 }

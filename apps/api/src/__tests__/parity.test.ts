@@ -451,17 +451,32 @@ describe("@imladris/api Native Parity Routes", () => {
     expect(json.diffSummary).toContain("lines");
   });
 
-  it("returns a deterministic GxP IQ/OQ/PQ validation-report attestation for authenticated users", async () => {
+  it("blocks .git/config writes and restricts validation-report to ADMIN", async () => {
+    const gitWrite = await built.app.inject({
+      method: "POST",
+      url: `/api/workspaces/${wsId}/files`,
+      headers: { cookie: ownerCookie },
+      payload: { path: ".git/config", content: "[core]\nfsmonitor = evil" },
+    });
+    expect(gitWrite.statusCode).toBe(400);
+
     const unauth = await built.app.inject({
       method: "GET",
       url: "/api/compliance/validation-report",
     });
     expect(unauth.statusCode).toBe(401);
 
-    const res = await built.app.inject({
+    const nonAdmin = await built.app.inject({
       method: "GET",
       url: "/api/compliance/validation-report",
       headers: { cookie: editorCookie },
+    });
+    expect(nonAdmin.statusCode).toBe(403);
+
+    const res = await built.app.inject({
+      method: "GET",
+      url: "/api/compliance/validation-report",
+      headers: { cookie: ownerCookie },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();

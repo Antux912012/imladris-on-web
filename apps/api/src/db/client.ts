@@ -323,6 +323,27 @@ CREATE TABLE IF NOT EXISTS qual_audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_qual_audit_ws_created
   ON qual_audit_log (workspace_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_members_user
+  ON workspace_members (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_comment_messages_thread_created
+  ON comment_messages (thread_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_created
+  ON audit_events (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_ws_created
+  ON audit_events (workspace_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_electronic_sigs_ws_path
+  ON electronic_signatures (workspace_id, rel_path);
+
+CREATE INDEX IF NOT EXISTS idx_compute_jobs_ws_submitted
+  ON compute_jobs (workspace_id, submitted_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_users_external_subject
+  ON users (external_subject);
 `;
 
 const POSTGRES_DDL = `
@@ -620,6 +641,27 @@ CREATE TABLE IF NOT EXISTS qual_audit_log (
 
 CREATE INDEX IF NOT EXISTS idx_qual_audit_ws_created
   ON qual_audit_log (workspace_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_workspace_members_user
+  ON workspace_members (user_id);
+
+CREATE INDEX IF NOT EXISTS idx_comment_messages_thread_created
+  ON comment_messages (thread_id, created_at);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_created
+  ON audit_events (created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audit_events_ws_created
+  ON audit_events (workspace_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_electronic_sigs_ws_path
+  ON electronic_signatures (workspace_id, rel_path);
+
+CREATE INDEX IF NOT EXISTS idx_compute_jobs_ws_submitted
+  ON compute_jobs (workspace_id, submitted_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_users_external_subject
+  ON users (external_subject);
 `;
 
 function normalizeParams(params: unknown[]): SQLInputValue[] {

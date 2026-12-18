@@ -24,22 +24,24 @@ function safeWorkspaceDir(workspacesRoot: string, workspaceId: string): string {
   return path.join(workspacesRoot, workspaceId);
 }
 
-function validateGitRemoteUrl(raw: string): string | null {
+async function validateGitRemoteUrl(raw: string): Promise<string | null> {
   try {
     const u = new URL(raw.trim());
     if (u.protocol !== "https:" && u.protocol !== "ssh:") {
       return "Only https:// and ssh:// Git remote URLs are allowed";
     }
-    const h = u.hostname.toLowerCase();
-    if (
-      h === "localhost" ||
-      h === "127.0.0.1" ||
-      h === "::1" ||
-      h.startsWith("10.") ||
-      h.startsWith("192.168.") ||
-      h.startsWith("169.254.") ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(h)
-    ) {
+    const { isPrivateOrLoopbackIp } = await import("../security/ssrf.js");
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) {
+      return "Local or private network Git remotes are blocked";
+    }
+    const net = await import("node:net");
+    if (net.isIP(h)) {
+      return isPrivateOrLoopbackIp(h) ? "Local or private network Git remotes are blocked" : null;
+    }
+    const dns = await import("node:dns/promises");
+    const records = await dns.lookup(h, { all: true }).catch(() => []);
+    if (records.length === 0 || records.some((r) => isPrivateOrLoopbackIp(r.address))) {
       return "Local or private network Git remotes are blocked";
     }
     return null;
@@ -66,9 +68,21 @@ const DepositArchiveBody = z.object({
 });
 
 async function runGit(cwd: string, args: string[]): Promise<string> {
-  const { stdout, stderr } = await execFileAsync("git", args, {
+  const hardenedArgs = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "protocol.ext.allow=never",
+    "-c",
+    "core.sshCommand=/bin/false",
+    ...args,
+  ];
+  const { stdout, stderr } = await execFileAsync("git", hardenedArgs, {
     cwd,
     timeout: 20000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
   });
   return (stdout + (stderr ? `\n${stderr}` : "")).trim();
 }
@@ -129,7 +143,7 @@ export async function registerGitAndArchiveRoutes(
       if (!parsed.success) {
         return reply.code(400).send({ error: "Invalid Git remote configuration" });
       }
-      const urlErr = validateGitRemoteUrl(parsed.data.remoteUrl);
+      const urlErr = await validateGitRemoteUrl(parsed.data.remoteUrl);
       if (urlErr) {
         return reply.code(400).send({ error: urlErr });
       }
@@ -252,7 +266,7 @@ export async function registerGitAndArchiveRoutes(
         db,
         config,
         req.params.id,
-        "export"
+        "edit"
       );
       if (!auth) return;
 

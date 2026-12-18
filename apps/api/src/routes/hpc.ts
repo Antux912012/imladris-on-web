@@ -59,8 +59,11 @@ export async function registerHpcRoutes(
     }
   );
 
+  const activeControllers = new Map<string, AbortController>();
+
   app.post<{ Params: { id: string } }>(
     "/api/workspaces/:id/hpc/submit",
+    { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const auth = await requireWorkspacePermission(
         req,
@@ -104,13 +107,17 @@ export async function registerHpcRoutes(
       });
 
       // Dispatch asynchronously to runner or Slurm REST endpoint when reachable
+      const controller = new AbortController();
+      activeControllers.set(id, controller);
       void (async () => {
         try {
           await db
             .update(computeJobs)
             .set({ status: "RUNNING" })
-            .where(eq(computeJobs.id, id));
+            .where(and(eq(computeJobs.id, id), eq(computeJobs.status, "QUEUED")));
 
+          const timeoutSignal = AbortSignal.timeout(config.runnerExecTimeoutMs + 5000);
+          const combinedSignal = AbortSignal.any([controller.signal, timeoutSignal]);
           const resp = await fetch(`${config.runnerUrl}/execute`, {
             method: "POST",
             headers: {
@@ -124,7 +131,7 @@ export async function registerHpcRoutes(
               code: parsed.data.code,
               timeoutMs: config.runnerExecTimeoutMs,
             }),
-            signal: AbortSignal.timeout(config.runnerExecTimeoutMs + 5000),
+            signal: combinedSignal,
           });
           if (resp.ok) {
             const data = (await resp.json()) as {
@@ -140,10 +147,28 @@ export async function registerHpcRoutes(
                 stderr: data.stderr ?? "",
                 completedAt: Date.now(),
               })
-              .where(eq(computeJobs.id, id));
+              .where(and(eq(computeJobs.id, id), eq(computeJobs.status, "RUNNING")));
+          } else {
+            await db
+              .update(computeJobs)
+              .set({
+                status: "FAILED",
+                stderr: `Runner returned HTTP ${resp.status}`,
+                completedAt: Date.now(),
+              })
+              .where(and(eq(computeJobs.id, id), eq(computeJobs.status, "RUNNING")));
           }
-        } catch {
-          // Leave queued/failed if runner is not running in unit test env
+        } catch (err) {
+          await db
+            .update(computeJobs)
+            .set({
+              status: "FAILED",
+              stderr: err instanceof Error ? err.message : "Runner execution failed",
+              completedAt: Date.now(),
+            })
+            .where(and(eq(computeJobs.id, id), eq(computeJobs.status, "RUNNING")));
+        } finally {
+          activeControllers.delete(id);
         }
       })();
 
@@ -178,10 +203,25 @@ export async function registerHpcRoutes(
       );
       if (!auth) return;
 
+      activeControllers.get(req.params.jobId)?.abort();
+      activeControllers.delete(req.params.jobId);
+
       await db
         .update(computeJobs)
         .set({ status: "CANCELLED", completedAt: Date.now() })
         .where(and(eq(computeJobs.id, req.params.jobId), eq(computeJobs.workspaceId, req.params.id)));
+
+      void fetch(`${config.runnerUrl}/restart`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Runner-Secret": config.runnerSharedSecret,
+        },
+        body: JSON.stringify({
+          sessionKey: `${req.params.id}:hpc:${req.params.jobId}`,
+        }),
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => {});
 
       return reply.send({ ok: true, status: "CANCELLED" });
     }

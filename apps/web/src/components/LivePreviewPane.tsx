@@ -112,7 +112,8 @@ export function LivePreviewPane() {
   const isRtf = Boolean(activeFilePath?.toLowerCase().endsWith(".rtf"));
   const srcDoc = useMemo(() => {
     if (isRawHtml) {
-      return sanitizePreviewHtml(debouncedContent);
+      const cspMeta = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" />`;
+      return `<!doctype html><html><head><meta charset="utf-8" />${cspMeta}</head><body>${sanitizePreviewHtml(debouncedContent)}</body></html>`;
     }
     if (isRtf) {
       const dark = theme === "dark";

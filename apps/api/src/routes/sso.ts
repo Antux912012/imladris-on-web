@@ -37,8 +37,13 @@ async function discoverEndpoints(
   protocol: string,
   issuerUrl: string
 ): Promise<OidcDiscovery> {
+  const { validateResolvedExternalUrl } = await import("../security/ssrf.js");
   if (protocol === "orcid") {
     const base = issuerUrl.replace(/\/+$/, "") || "https://orcid.org";
+    const check = await validateResolvedExternalUrl(base);
+    if (!check.ok) {
+      throw new Error(check.error);
+    }
     return {
       authorization_endpoint: `${base}/oauth/authorize`,
       token_endpoint: `${base}/oauth/token`,
@@ -46,7 +51,14 @@ async function discoverEndpoints(
     };
   }
   const wellKnown = `${issuerUrl.replace(/\/+$/, "")}/.well-known/openid-configuration`;
-  const resp = await fetch(wellKnown, { signal: AbortSignal.timeout(8000) });
+  const check = await validateResolvedExternalUrl(wellKnown);
+  if (!check.ok) {
+    throw new Error(check.error);
+  }
+  const resp = await fetch(check.url.toString(), {
+    redirect: "error",
+    signal: AbortSignal.timeout(8000),
+  });
   if (!resp.ok) {
     throw new Error(`OIDC discovery failed (${resp.status})`);
   }
@@ -182,6 +194,7 @@ export async function registerSsoRoutes(
       }
       const discovery = await discoverEndpoints(provider.protocol, provider.issuerUrl);
       const state = crypto.randomBytes(16).toString("hex");
+      const boundState = `${provider.id}:${state}`;
       const redirectUri = `${config.publicUrl.replace(/\/+$/, "")}/api/auth/sso/${provider.id}/callback`;
       const authUrl = new URL(discovery.authorization_endpoint);
       authUrl.searchParams.set("client_id", provider.clientId);
@@ -190,11 +203,11 @@ export async function registerSsoRoutes(
       authUrl.searchParams.set("redirect_uri", redirectUri);
       authUrl.searchParams.set("state", state);
 
-      reply.setCookie("imladris_sso_state", state, {
+      reply.setCookie("imladris_sso_state", boundState, {
         httpOnly: true,
         sameSite: "lax",
         path: "/",
-        secure: req.protocol === "https",
+        secure: req.protocol === "https" || config.publicUrl.startsWith("https://"),
         maxAge: 600,
       });
       return reply.redirect(authUrl.toString());
@@ -206,8 +219,16 @@ export async function registerSsoRoutes(
     Querystring: { code?: string; state?: string };
   }>("/api/auth/sso/:providerId/callback", async (req, reply) => {
     const { code, state } = req.query;
-    const expectedState = req.cookies?.imladris_sso_state;
-    if (!code || !state || !expectedState || state !== expectedState) {
+    const expectedBoundState = req.cookies?.imladris_sso_state;
+    const candidateBoundState = state ? `${req.params.providerId}:${state}` : "";
+    const stateMatch =
+      Boolean(code && expectedBoundState && candidateBoundState) &&
+      Buffer.byteLength(expectedBoundState!) === Buffer.byteLength(candidateBoundState) &&
+      crypto.timingSafeEqual(
+        Buffer.from(expectedBoundState!, "utf8"),
+        Buffer.from(candidateBoundState, "utf8")
+      );
+    if (!stateMatch) {
       return reply.code(400).send({ error: "Invalid SSO callback state" });
     }
 
@@ -223,7 +244,13 @@ export async function registerSsoRoutes(
     const discovery = await discoverEndpoints(provider.protocol, provider.issuerUrl);
     const redirectUri = `${config.publicUrl.replace(/\/+$/, "")}/api/auth/sso/${provider.id}/callback`;
 
-    const tokenResp = await fetch(discovery.token_endpoint, {
+    const { validateResolvedExternalUrl } = await import("../security/ssrf.js");
+    const tokenCheck = await validateResolvedExternalUrl(discovery.token_endpoint);
+    if (!tokenCheck.ok) {
+      return reply.code(400).send({ error: tokenCheck.error });
+    }
+
+    const tokenResp = await fetch(tokenCheck.url.toString(), {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
@@ -231,11 +258,12 @@ export async function registerSsoRoutes(
       },
       body: new URLSearchParams({
         grant_type: "authorization_code",
-        code,
+        code: code!,
         redirect_uri: redirectUri,
         client_id: provider.clientId,
         client_secret: provider.clientSecret,
       }),
+      redirect: "error",
       signal: AbortSignal.timeout(8000),
     });
     if (!tokenResp.ok) {
@@ -249,8 +277,13 @@ export async function registerSsoRoutes(
     };
     let profile: Record<string, unknown> = {};
     if (discovery.userinfo_endpoint && tokenData.access_token) {
-      const uiResp = await fetch(discovery.userinfo_endpoint, {
+      const uiCheck = await validateResolvedExternalUrl(discovery.userinfo_endpoint);
+      if (!uiCheck.ok) {
+        return reply.code(400).send({ error: uiCheck.error });
+      }
+      const uiResp = await fetch(uiCheck.url.toString(), {
         headers: { Authorization: `Bearer ${tokenData.access_token}` },
+        redirect: "error",
         signal: AbortSignal.timeout(8000),
       });
       if (uiResp.ok) {
@@ -274,14 +307,37 @@ export async function registerSsoRoutes(
       return reply.code(403).send({ error: "SSO provider email must be verified" });
     }
 
+    const scopedSubject = `${provider.id}:${sub}`;
+    const scopedProvider = `sso:${provider.id}`;
     let [existing] = await db
       .select()
       .from(users)
-      .where(eq(users.externalSubject, sub))
+      .where(eq(users.externalSubject, scopedSubject))
       .limit(1);
+    if (!existing) {
+      const [legacy] = await db
+        .select()
+        .from(users)
+        .where(eq(users.externalSubject, sub))
+        .limit(1);
+      if (legacy && legacy.authProvider === provider.protocol) {
+        existing = legacy;
+      }
+    }
 
-    if (existing && existing.authProvider !== provider.protocol) {
+    if (
+      existing &&
+      existing.authProvider !== scopedProvider &&
+      existing.authProvider !== provider.protocol
+    ) {
       return reply.code(409).send({ error: "Account is bound to a different authentication provider" });
+    }
+
+    if (!existing && config.allowedEmailDomains.length > 0) {
+      const domain = rawEmail.split("@")[1] ?? "";
+      if (!config.allowedEmailDomains.includes(domain)) {
+        return reply.code(403).send({ error: "Email domain is not permitted on this server" });
+      }
     }
 
     if (!existing) {
@@ -312,8 +368,8 @@ export async function registerSsoRoutes(
         systemRole: "USER",
         accessLevel: "FULL",
         disabled: false,
-        authProvider: provider.protocol,
-        externalSubject: sub,
+        authProvider: scopedProvider,
+        externalSubject: scopedSubject,
         createdAt: Date.now(),
       });
       [existing] = await db.select().from(users).where(eq(users.id, id)).limit(1);
@@ -332,7 +388,7 @@ export async function registerSsoRoutes(
       httpOnly: true,
       sameSite: "lax",
       path: "/",
-      secure: req.protocol === "https",
+      secure: req.protocol === "https" || config.publicUrl.startsWith("https://"),
       maxAge: 60 * 60 * 24 * 7,
     });
     await recordAuditEvent(db, {

@@ -7,6 +7,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { and, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
+import type { Hocuspocus } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { z } from "zod";
 import { fromFilename } from "@imladris/shared";
@@ -26,19 +27,28 @@ export class PathTraversalError extends Error {
 export function resolveSafeWorkspacePath(
   workspacesRoot: string,
   workspaceId: string,
-  relPath: string
+  relPath: string,
+  options: { allowExports?: boolean } = {}
 ): { workspaceDir: string; targetPath: string; normalizedRel: string } {
   if (!relPath || relPath.includes("\0") || path.isAbsolute(relPath)) {
     throw new PathTraversalError("Invalid relative path");
   }
   const normalized = path.posix.normalize(relPath.replace(/\\/g, "/"));
+  const segments = normalized.split("/").filter(Boolean);
   if (
     normalized === "." ||
     normalized === ".." ||
     normalized.startsWith("../") ||
-    normalized.startsWith("/")
+    normalized.startsWith("/") ||
+    segments.some(
+      (seg) =>
+        seg === ".git" ||
+        seg === ".imladris_tmp" ||
+        (!options.allowExports && seg === ".imladris_exports") ||
+        seg.startsWith(".imladris-tmp")
+    )
   ) {
-    throw new PathTraversalError("Path escapes workspace root");
+    throw new PathTraversalError("Path escapes workspace root or targets protected internal directory");
   }
 
   const workspaceDir = path.resolve(workspacesRoot, workspaceId);
@@ -146,7 +156,8 @@ const WriteFileBody = z.object({
 export async function registerFileRoutes(
   app: FastifyInstance,
   db: AppDb,
-  config: AppConfig
+  config: AppConfig,
+  hocuspocus?: Hocuspocus
 ): Promise<void> {
   app.get("/api/workspaces/:id/files", async (req, reply) => {
     const { id } = req.params as { id: string };
@@ -175,6 +186,14 @@ export async function registerFileRoutes(
         id,
         query.path
       );
+      const st = await fs.lstat(targetPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        return reply.code(404).send({ error: "File not found" });
+      }
+      const MAX_EDITOR_FILE_BYTES = 20 * 1024 * 1024;
+      if (st.size > MAX_EDITOR_FILE_BYTES) {
+        return reply.code(413).send({ error: "File exceeds 20 MiB editor read limit" });
+      }
       const content = await fs.readFile(targetPath, "utf8");
       return reply.send({
         path: normalizedRel,
@@ -214,13 +233,26 @@ export async function registerFileRoutes(
         );
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await fs.rename(src.targetPath, targetPath);
+        const oldDoc = hocuspocus?.documents.get(`${id}/${src.normalizedRel}`);
+        if (oldDoc) {
+          hocuspocus?.unloadDocument(oldDoc);
+        }
       } else if (parsed.data.isDir) {
         await fs.mkdir(targetPath, { recursive: true });
       } else {
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         const tmpPath = `${targetPath}.imladris-tmp-${crypto.randomBytes(4).toString("hex")}`;
-        await fs.writeFile(tmpPath, parsed.data.content ?? "", "utf8");
+        const nextText = parsed.data.content ?? "";
+        await fs.writeFile(tmpPath, nextText, "utf8");
         await fs.rename(tmpPath, targetPath);
+        const liveDoc = hocuspocus?.documents.get(`${id}/${normalizedRel}`);
+        if (liveDoc) {
+          liveDoc.transact(() => {
+            const yText = liveDoc.getText("codemirror");
+            if (yText.length > 0) yText.delete(0, yText.length);
+            if (nextText.length > 0) yText.insert(0, nextText);
+          }, "rest-write");
+        }
       }
 
       await db.insert(auditEvents).values({
@@ -403,6 +435,14 @@ export async function registerFileRoutes(
         id,
         parsed.data.path
       );
+      const st = await fs.lstat(targetPath);
+      if (st.isSymbolicLink() || !st.isFile()) {
+        return reply.code(404).send({ error: "File not found" });
+      }
+      const MAX_EDITOR_FILE_BYTES = 20 * 1024 * 1024;
+      if (st.size > MAX_EDITOR_FILE_BYTES) {
+        return reply.code(413).send({ error: "File exceeds 20 MiB editor read limit" });
+      }
       const content = await fs.readFile(targetPath, "utf8");
       const hash = sha256Hex(content);
       const doc = new Y.Doc();
@@ -534,6 +574,14 @@ export async function registerFileRoutes(
       const tmpPath = `${targetPath}.imladris-tmp-${crypto.randomBytes(4).toString("hex")}`;
       await fs.writeFile(tmpPath, restoredContent, "utf8");
       await fs.rename(tmpPath, targetPath);
+      const liveDoc = hocuspocus?.documents.get(`${id}/${normalizedRel}`);
+      if (liveDoc) {
+        liveDoc.transact(() => {
+          const yText = liveDoc.getText("codemirror");
+          if (yText.length > 0) yText.delete(0, yText.length);
+          if (restoredContent.length > 0) yText.insert(0, restoredContent);
+        }, "snapshot-restore");
+      }
 
       const now = Date.now();
       const newRevId = crypto.randomUUID();

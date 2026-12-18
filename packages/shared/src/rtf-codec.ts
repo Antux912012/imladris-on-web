@@ -473,7 +473,8 @@ function escapeHtml(s: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function unescapeHtml(s: string): string {
@@ -530,13 +531,20 @@ export function parseRtfToHtml(rtf: string): string {
     for (const run of para.runs) {
       const styles: string[] = [];
       if (run.fontFamily && run.fontFamily !== "Sans") {
-        styles.push(`font-family: '${escapeHtml(run.fontFamily)}', sans-serif`);
+        const safeFont = run.fontFamily.replace(/[^A-Za-z0-9 _-]/g, "").trim();
+        if (safeFont) {
+          styles.push(`font-family: '${escapeHtml(safeFont)}', sans-serif`);
+        }
       }
       if (run.fontSizePt !== 12) {
         styles.push(`font-size: ${run.fontSizePt}pt`);
       }
-      if (run.fgColor) styles.push(`color: ${run.fgColor}`);
-      if (run.bgColor) styles.push(`background-color: ${run.bgColor}`);
+      if (run.fgColor && /^#[0-9a-fA-F]{6}$/.test(run.fgColor)) {
+        styles.push(`color: ${run.fgColor}`);
+      }
+      if (run.bgColor && /^#[0-9a-fA-F]{6}$/.test(run.bgColor)) {
+        styles.push(`background-color: ${run.bgColor}`);
+      }
       if (run.underline && run.strike) {
         styles.push("text-decoration: underline line-through");
       } else if (run.underline) {

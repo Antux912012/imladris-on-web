@@ -3,6 +3,7 @@
 
 import crypto from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
+import type { Hocuspocus } from "@hocuspocus/server";
 import type { FastifyInstance } from "fastify";
 import { AccessLevelSchema, RoleSchema, SystemRoleSchema } from "@imladris/shared";
 import { z } from "zod";
@@ -11,6 +12,8 @@ import type { AppDb } from "../db/client.js";
 import { users, workspaceMembers, workspaces } from "../db/schema.js";
 import { hashPassword } from "../auth/password.js";
 import { requireAdmin } from "../auth/rbac.js";
+import { recordAuditEvent } from "../audit/logger.js";
+import type { WorkspaceEventBus } from "../ws/events.js";
 
 const AVATAR_COLORS = [
   "#3584e4",
@@ -47,8 +50,29 @@ const AssignWorkspaceBody = z.object({
 export async function registerAdminRoutes(
   app: FastifyInstance,
   db: AppDb,
-  config: AppConfig
+  config: AppConfig,
+  eventBus?: WorkspaceEventBus,
+  hocuspocus?: Hocuspocus
 ): Promise<void> {
+  const disconnectUser = (userId: string, workspaceId?: string): void => {
+    if (workspaceId) {
+      eventBus?.disconnectUser(workspaceId, userId);
+    } else {
+      eventBus?.disconnectUserEverywhere(userId);
+    }
+    if (hocuspocus) {
+      for (const [docName, doc] of hocuspocus.documents.entries()) {
+        if (workspaceId && !docName.startsWith(`${workspaceId}/`)) continue;
+        for (const conn of doc.getConnections()) {
+          const ctx = conn.context as { userId?: string } | undefined;
+          if (ctx?.userId === userId) {
+            hocuspocus.closeConnections(docName);
+            break;
+          }
+        }
+      }
+    }
+  };
   app.get("/api/admin/users", async (req, reply) => {
     const admin = await requireAdmin(req, reply, db, config);
     if (!admin) return;
@@ -221,6 +245,17 @@ export async function registerAdminRoutes(
 
       if (Object.keys(updates).length > 0) {
         await db.update(users).set(updates).where(eq(users.id, userId));
+        if (parsed.data.disabled === true || parsed.data.systemRole !== undefined || parsed.data.accessLevel !== undefined) {
+          disconnectUser(userId);
+        }
+        await recordAuditEvent(db, {
+          userId: admin.id,
+          action: "admin_user_updated",
+          targetPath: userId,
+          payload: {
+            fields: Object.keys(updates).filter((k) => k !== "passwordHash"),
+          },
+        });
       }
 
       const [updated] = await db
@@ -309,6 +344,15 @@ export async function registerAdminRoutes(
           set: { role: parsed.data.role },
         });
 
+      disconnectUser(userId, workspaceId);
+      await recordAuditEvent(db, {
+        workspaceId,
+        userId: admin.id,
+        action: "admin_workspace_member_assigned",
+        targetPath: userId,
+        payload: { role: parsed.data.role },
+      });
+
       return reply.send({ workspaceId, userId, role: parsed.data.role });
     }
   );
@@ -327,6 +371,14 @@ export async function registerAdminRoutes(
             eq(workspaceMembers.workspaceId, req.params.workspaceId)
           )
         );
+
+      disconnectUser(req.params.userId, req.params.workspaceId);
+      await recordAuditEvent(db, {
+        workspaceId: req.params.workspaceId,
+        userId: admin.id,
+        action: "admin_workspace_member_removed",
+        targetPath: req.params.userId,
+      });
 
       return reply.send({
         removed: true,

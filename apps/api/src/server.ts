@@ -85,10 +85,23 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   const eventBus = new WorkspaceEventBus();
   const hocuspocus = createHocuspocusServer(db, config, eventBus);
 
+  const trustProxyRaw = process.env.TRUST_PROXY?.trim();
+  const trustProxy = (
+    trustProxyRaw === "true"
+      ? true
+      : trustProxyRaw === "false"
+        ? false
+        : trustProxyRaw && /^\d+$/.test(trustProxyRaw)
+          ? Number.parseInt(trustProxyRaw, 10)
+          : config.mode === "local"
+            ? ["127.0.0.1", "::1"]
+            : 1
+  ) as boolean | string | string[];
+
   const app = Fastify({
     logger: process.env.NODE_ENV !== "test",
     bodyLimit: 10 * 1024 * 1024,
-    trustProxy: true,
+    trustProxy,
   });
 
   await app.register(fastifyCookie);
@@ -99,10 +112,6 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
         return;
       }
       if (config.corsOrigins.includes(origin)) {
-        cb(null, true);
-        return;
-      }
-      if (config.corsOrigins.includes("*") && config.mode === "local" && config.host === "127.0.0.1") {
         cb(null, true);
         return;
       }
@@ -131,7 +140,7 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   }));
 
   await registerAuthRoutes(app, db, config);
-  await registerAdminRoutes(app, db, config);
+  await registerAdminRoutes(app, db, config, eventBus, hocuspocus);
   await registerSsoRoutes(app, db, config);
   await registerToolchainRoutes(app, db, config);
   await registerComplianceRoutes(app, db, config);
@@ -142,7 +151,7 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   await registerDepartmentRoutes(app, db, config);
   await registerHpcRoutes(app, db, config);
   await registerWorkspaceRoutes(app, db, config, eventBus, hocuspocus);
-  await registerFileRoutes(app, db, config);
+  await registerFileRoutes(app, db, config, hocuspocus);
   await registerExecuteRoutes(app, db, config, eventBus);
   await registerExportRoutes(app, db, config);
   await registerCitationRoutes(app, db, config);

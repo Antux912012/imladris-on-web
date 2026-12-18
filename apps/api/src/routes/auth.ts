@@ -115,43 +115,72 @@ export async function registerAuthRoutes(
       return reply.code(409).send({ error: "Email already registered" });
     }
 
-    const id = crypto.randomUUID();
-    const passwordHash = await hashPassword(parsed.data.password);
-    const avatarColor =
-      AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)] ?? "#3584e4";
-    const systemRole = isFirstUser ? "ADMIN" : "USER";
-    const accessLevel = "FULL";
-    const createdAt = Date.now();
-
-    await db.insert(users).values({
-      id,
-      email,
-      displayName,
-      passwordHash,
-      avatarColor,
-      systemRole,
-      accessLevel,
-      disabled: false,
-      createdAt,
-    });
-
-    if (parsed.data.inviteToken) {
-      await db
+    let claimedInviteToken: string | null = null;
+    if (!isFirstUser && config.registrationMode === "invite" && parsed.data.inviteToken) {
+      const claimed = await db
         .update(inviteTokens)
         .set({ useCount: sql`${inviteTokens.useCount} + 1` })
         .where(
           and(
             eq(inviteTokens.token, parsed.data.inviteToken),
+            gt(inviteTokens.expiresAt, Date.now()),
             lt(inviteTokens.useCount, inviteTokens.maxUses)
           )
-        );
+        )
+        .returning({ token: inviteTokens.token });
+      if (claimed.length === 0) {
+        return reply.code(403).send({ error: "Invalid or expired invite token" });
+      }
+      claimedInviteToken = claimed[0]!.token;
     }
+
+    const id = crypto.randomUUID();
+    const passwordHash = await hashPassword(parsed.data.password);
+    const avatarColor =
+      AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)] ?? "#3584e4";
+    const createdAt = Date.now();
+
+    let assignedAdmin = isFirstUser;
+    try {
+      await db.transaction(async (tx) => {
+        const [countInTx] = await tx
+          .select({ count: sql<number>`count(*)` })
+          .from(users);
+        const firstInTx = Number(countInTx?.count ?? 0) === 0;
+        assignedAdmin = firstInTx;
+        await tx.insert(users).values({
+          id,
+          email,
+          displayName,
+          passwordHash,
+          avatarColor,
+          systemRole: firstInTx ? "ADMIN" : "USER",
+          accessLevel: "FULL",
+          disabled: false,
+          createdAt,
+        });
+      });
+    } catch (err) {
+      if (claimedInviteToken) {
+        await db
+          .update(inviteTokens)
+          .set({ useCount: sql`CASE WHEN ${inviteTokens.useCount} > 0 THEN ${inviteTokens.useCount} - 1 ELSE 0 END` })
+          .where(eq(inviteTokens.token, claimedInviteToken));
+      }
+      throw err;
+    }
+    const systemRole = assignedAdmin ? "ADMIN" : "USER";
+    const accessLevel = "FULL";
 
     const token = await signSessionToken(
       { sub: id, email, displayName },
       config.jwtSecret
     );
-    setSessionCookie(reply, token, req.protocol === "https");
+    setSessionCookie(
+      reply,
+      token,
+      req.protocol === "https" || config.publicUrl.startsWith("https://")
+    );
 
     return reply.code(201).send({
       user: {
@@ -182,7 +211,14 @@ export async function registerAuthRoutes(
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user || !(await verifyPassword(user.passwordHash, parsed.data.password))) {
+    // Precomputed Argon2id hash to equalize latency on unknown emails
+    const DUMMY_ARGON2ID_HASH =
+      "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZQ$AAAAAAAAAAAAAAAAAAAAAA";
+    const passwordOk = user
+      ? await verifyPassword(user.passwordHash, parsed.data.password)
+      : await verifyPassword(DUMMY_ARGON2ID_HASH, parsed.data.password).catch(() => false);
+
+    if (!user || !passwordOk) {
       return reply.code(401).send({ error: "Invalid email or password" });
     }
 
@@ -196,7 +232,11 @@ export async function registerAuthRoutes(
       { sub: user.id, email: user.email, displayName: user.displayName },
       config.jwtSecret
     );
-    setSessionCookie(reply, token, req.protocol === "https");
+    setSessionCookie(
+      reply,
+      token,
+      req.protocol === "https" || config.publicUrl.startsWith("https://")
+    );
 
     return reply.send({
       user: {

@@ -25,7 +25,7 @@ export async function recordAuditEvent(
       payloadJson: JSON.stringify(params.payload ?? {}),
       createdAt: Date.now(),
     });
-  } catch {
-    // Non-fatal: audit write should not crash caller if DB is closing in tests
+  } catch (err) {
+    console.error("[audit] Failed to record audit event:", err);
   }
 }

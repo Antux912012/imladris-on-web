@@ -2,12 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import fs from "node:fs/promises";
+import fsSync from "node:fs";
 import path from "node:path";
 import type { FastifyInstance } from "fastify";
 import { ExportRequestSchema } from "@imladris/shared";
 import type { AppConfig } from "../config.js";
 import type { AppDb } from "../db/client.js";
-import { requireWorkspacePermission } from "../auth/rbac.js";
+import {
+  hasAccessLevelPermission,
+  hasPermission,
+  requireWorkspacePermission,
+} from "../auth/rbac.js";
 import { resolveSessionContext } from "./execute.js";
 import { PathTraversalError, resolveSafeWorkspacePath } from "./files.js";
 
@@ -30,15 +35,22 @@ export async function registerExportRoutes(
       return reply.code(400).send({ error: "Invalid export payload" });
     }
 
+    let normalizedRel = parsed.data.path;
     try {
-      resolveSafeWorkspacePath(config.workspacesRoot, id, parsed.data.path);
+      normalizedRel = resolveSafeWorkspacePath(config.workspacesRoot, id, parsed.data.path).normalizedRel;
     } catch (err) {
       if (err instanceof PathTraversalError) {
         return reply.code(400).send({ error: err.message });
       }
+      return reply.code(400).send({ error: "Invalid export path" });
     }
 
-    const { sessionKey } = await resolveSessionContext(db, id, auth.user.id);
+    const allowExecute =
+      hasPermission(auth.role, "execute") &&
+      (auth.user.systemRole === "ADMIN" ||
+        hasAccessLevelPermission(auth.user.accessLevel, "execute"));
+
+    const { sessionKey, toolchainId } = await resolveSessionContext(db, id, auth.user.id);
     let resp: Response;
     try {
       resp = await fetch(`${config.runnerUrl}/export`, {
@@ -50,11 +62,13 @@ export async function registerExportRoutes(
         body: JSON.stringify({
           workspaceId: id,
           sessionKey,
-          sourcePath: parsed.data.path,
+          sourcePath: normalizedRel,
           format: parsed.data.format,
           includeProvenance: true,
+          allowExecute,
+          ...(toolchainId ? { toolchainId } : {}),
         }),
-        signal: AbortSignal.timeout(65000),
+        signal: AbortSignal.timeout(130000),
       });
     } catch {
       return reply.code(502).send({ error: "Runner export service unreachable or timed out" });
@@ -78,16 +92,24 @@ export async function registerExportRoutes(
     }
 
     try {
-      const { targetPath } = resolveSafeWorkspacePath(
+      const { targetPath, normalizedRel } = resolveSafeWorkspacePath(
         config.workspacesRoot,
         id,
-        query.path
+        query.path,
+        { allowExports: true }
       );
-      const data = await fs.readFile(targetPath);
+      if (!normalizedRel.startsWith(".imladris_exports/")) {
+        return reply.code(403).send({ error: "Downloads are restricted to exported artifacts" });
+      }
+      const st = await fs.lstat(targetPath);
+      if (!st.isFile() || st.isSymbolicLink()) {
+        return reply.code(404).send({ error: "Exported file not found" });
+      }
       const filename = sanitizeDownloadName(path.basename(targetPath));
       reply.header("X-Content-Type-Options", "nosniff");
+      reply.header("Content-Type", "application/octet-stream");
       reply.header("Content-Disposition", `attachment; filename="${filename}"`);
-      return reply.send(data);
+      return reply.send(fsSync.createReadStream(targetPath));
     } catch (err) {
       if (err instanceof PathTraversalError) {
         return reply.code(400).send({ error: err.message });

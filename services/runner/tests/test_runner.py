@@ -240,3 +240,33 @@ def test_runner_security_stateful_exec_timeout_and_export(
         assert exp_odp.status_code == 200
         assert exp_odp.json()["outputRelPath"] == ".imladris_exports/deck.odp"
         assert (ws_dir / ".imladris_exports/deck.odp").is_file()
+
+        # Fast-path DataFrame inspect (no sort/search) returns valid page shape
+        r_fast = client.post(
+            "/inspect-dataframe",
+            headers=headers,
+            json={
+                "sessionKey": "ws-1:dftest",
+                "varName": "cohort_rows",
+                "rowLimit": 2,
+            },
+        )
+        assert r_fast.status_code == 200
+        fast_page = r_fast.json()
+        assert fast_page["format"] == "dataframe"
+        assert fast_page["totalRows"] == 3
+        assert len(fast_page["rows"]) == 2
+
+        # SQLite ATTACH must be denied by authorizer
+        r_sql_attach = client.post(
+            "/execute",
+            headers=headers,
+            json={
+                "workspaceId": "ws-1",
+                "sessionKey": "ws-1:shared",
+                "engine": "sql",
+                "code": "ATTACH DATABASE ':memory:' AS stolen;",
+            },
+        )
+        assert r_sql_attach.status_code == 200
+        assert r_sql_attach.json()["ok"] is False

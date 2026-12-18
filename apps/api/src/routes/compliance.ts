@@ -104,7 +104,13 @@ export async function registerComplianceRoutes(
         .limit(1000);
 
       if (req.query.format === "csv") {
-        const escape = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const escape = (v: unknown) => {
+          let s = String(v ?? "");
+          if (/^[=+\-@\t\r]/.test(s)) {
+            s = `'${s}`;
+          }
+          return `"${s.replace(/"/g, '""')}"`;
+        };
         const header = "id,createdAt,action,userEmail,workspaceId,targetPath,payloadJson";
         const lines = rows.map((r) =>
           [
@@ -164,6 +170,7 @@ export async function registerComplianceRoutes(
 
   app.post<{ Params: { id: string } }>(
     "/api/workspaces/:id/signatures",
+    { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } },
     async (req, reply) => {
       const auth = await requireWorkspacePermission(
         req,
@@ -171,9 +178,12 @@ export async function registerComplianceRoutes(
         db,
         config,
         req.params.id,
-        "read"
+        "comment"
       );
       if (!auth) return;
+      if (auth.user.systemRole !== "ADMIN" && auth.user.accessLevel === "VIEWER") {
+        return reply.code(403).send({ error: "VIEWER accounts cannot electronically sign documents" });
+      }
 
       const parsed = SignDocumentBody.safeParse(req.body);
       if (!parsed.success) {
@@ -210,8 +220,9 @@ export async function registerComplianceRoutes(
 
       const sha256Hash = crypto.createHash("sha256").update(content, "utf8").digest("hex");
       const signedAt = Date.now();
+      const hmacSecret = process.env.SIGNATURE_HMAC_SECRET || config.jwtSecret;
       const signatureHash = crypto
-        .createHmac("sha256", config.jwtSecret)
+        .createHmac("sha256", hmacSecret)
         .update(
           `${req.params.id}|${parsed.data.path}|${auth.user.id}|${parsed.data.meaning}|${sha256Hash}|${signedAt}`
         )
@@ -259,7 +270,7 @@ export async function registerComplianceRoutes(
   );
 
   app.get("/api/compliance/validation-report", async (req, reply) => {
-    const user = await requireAuth(req, reply, db, config);
+    const user = await requireAdmin(req, reply, db, config);
     if (!user) return;
 
     const [auditRow] = await db.select({ value: count() }).from(auditEvents);

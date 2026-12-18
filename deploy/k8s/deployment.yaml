@@ -101,8 +101,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: imladris-config
-            - secretRef:
-                name: imladris-secrets
+          env:
+            - name: RUNNER_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: imladris-secrets
+                  key: RUNNER_SHARED_SECRET
           volumeMounts:
             - name: data
               mountPath: /data/workspaces

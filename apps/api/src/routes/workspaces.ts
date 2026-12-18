@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { and, eq, lt, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import type { Hocuspocus } from "@hocuspocus/server";
 import { z } from "zod";
@@ -249,22 +249,6 @@ export async function registerWorkspaceRoutes(
       return reply.code(410).send({ error: "Invite token exhausted" });
     }
 
-    const now = Date.now();
-    const claimed = await db
-      .update(inviteTokens)
-      .set({ useCount: sql`${inviteTokens.useCount} + 1` })
-      .where(
-        and(
-          eq(inviteTokens.token, token),
-          lt(inviteTokens.useCount, inviteTokens.maxUses)
-        )
-      )
-      .returning({ token: inviteTokens.token });
-
-    if (claimed.length === 0) {
-      return reply.code(410).send({ error: "Invite token exhausted" });
-    }
-
     const [existingMember] = await db
       .select()
       .from(workspaceMembers)
@@ -276,14 +260,33 @@ export async function registerWorkspaceRoutes(
       )
       .limit(1);
 
-    if (!existingMember) {
-      await db.insert(workspaceMembers).values({
-        workspaceId: invite.workspaceId,
-        userId: user.id,
-        role: invite.role,
-        joinedAt: now,
-      });
+    if (existingMember) {
+      return reply.send({ workspaceId: invite.workspaceId, role: existingMember.role, alreadyMember: true });
     }
+
+    const now = Date.now();
+    const claimed = await db
+      .update(inviteTokens)
+      .set({ useCount: sql`${inviteTokens.useCount} + 1` })
+      .where(
+        and(
+          eq(inviteTokens.token, token),
+          gt(inviteTokens.expiresAt, now),
+          lt(inviteTokens.useCount, inviteTokens.maxUses)
+        )
+      )
+      .returning({ token: inviteTokens.token });
+
+    if (claimed.length === 0) {
+      return reply.code(410).send({ error: "Invite token expired or exhausted" });
+    }
+
+    await db.insert(workspaceMembers).values({
+      workspaceId: invite.workspaceId,
+      userId: user.id,
+      role: invite.role,
+      joinedAt: now,
+    });
 
     await db.insert(auditEvents).values({
       id: crypto.randomUUID(),
@@ -296,7 +299,7 @@ export async function registerWorkspaceRoutes(
 
     return reply.send({
       workspaceId: invite.workspaceId,
-      role: existingMember ? existingMember.role : invite.role,
+      role: invite.role,
     });
   });
 
@@ -476,6 +479,7 @@ export async function registerWorkspaceRoutes(
     );
     if (!auth) return;
 
+    bus?.disconnectWorkspace(id);
     await db.delete(workspaces).where(eq(workspaces.id, id));
     const wsDir = path.resolve(config.workspacesRoot, id);
     await fs.rm(wsDir, { recursive: true, force: true });

@@ -50,9 +50,11 @@ services:
       AUTH_MODE: ${AUTH_MODE:-team}
       REGISTRATION_MODE: ${REGISTRATION_MODE:-invite}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
-      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-32-chars}
+      SIGNATURE_HMAC_SECRET: ${SIGNATURE_HMAC_SECRET:-}
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-change-me-runner-secret}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-imladris}:${POSTGRES_PASSWORD:-imladris-db-password}@imladris-db:5432/${POSTGRES_DB:-imladris}}
       WORKSPACES_ROOT: /data/workspaces
       RUNNER_URL: http://imladris-runner:9000
@@ -87,7 +89,10 @@ services:
     mem_limit: 4g
     cpus: "2.0"
     environment:
+      IMLADRIS_MODE: ${IMLADRIS_MODE:-local}
+      AUTH_MODE: ${AUTH_MODE:-team}
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-change-me-runner-secret}
+      RUNNER_MAX_MEM_MB: ${RUNNER_MAX_MEM_MB:-2048}
       WORKSPACES_ROOT: /data/workspaces
     volumes:
       - imladris_workspaces:/data/workspaces
