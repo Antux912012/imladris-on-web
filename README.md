@@ -203,3 +203,9 @@ PYTHONPATH=services/runner services/runner/.venv/bin/pytest services/runner/test
 ## License
 
 Licensed under the **Apache License 2.0** (`Apache-2.0`). See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+
+---
+
+<p align="center">
+  <a href="https://lounge.ai/@antux912012"><img src="https://lounge.ai/api/badge/antux912012" alt="Antonio De Gaetano on AI Lounge" height="28"></a>
+</p>
