@@ -344,3 +344,44 @@ export const qualAuditLog = sqliteTable("qual_audit_log", {
   rationale: text("rationale"),
   createdAt: integer("created_at").notNull(),
 });
+
+// ---- Open-Core SaaS Billing & Usage Metering ----
+
+export const subscriptions = sqliteTable("subscriptions", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  plan: text("plan").notNull().default("free"), // "free" | "solo" | "lab" | "enterprise"
+  status: text("status").notNull().default("active"), // "active" | "trialing" | "past_due" | "canceled"
+  providerCustomerId: text("provider_customer_id"),
+  providerSubscriptionId: text("provider_subscription_id"),
+  seatsLimit: integer("seats_limit").notNull().default(2),
+  storageLimitMb: integer("storage_limit_mb").notNull().default(500),
+  runnerMinutesLimit: integer("runner_minutes_limit").notNull().default(60),
+  academicDiscount: integer("academic_discount", { mode: "boolean" }).notNull().default(false),
+  currentPeriodEnd: integer("current_period_end"),
+  updatedAt: integer("updated_at").notNull(),
+});
+
+export const usageEvents = sqliteTable("usage_events", {
+  id: text("id").primaryKey(),
+  workspaceId: text("workspace_id")
+    .notNull()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+  eventType: text("event_type").notNull(), // "runner_seconds" | "pdf_export" | "storage_bytes"
+  quantity: integer("quantity").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const planOverrides = sqliteTable("plan_overrides", {
+  id: text("id").primaryKey(),
+  ownerId: text("owner_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  plan: text("plan").notNull(),
+  note: text("note"),
+  expiresAt: integer("expires_at"),
+  createdAt: integer("created_at").notNull(),
+});

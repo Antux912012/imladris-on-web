@@ -29,6 +29,7 @@ import { registerWorkspaceRoutes } from "./routes/workspaces.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerExecuteRoutes } from "./routes/execute.js";
 import { registerExportRoutes } from "./routes/export.js";
+import { registerBillingRoutes } from "./routes/billing.js";
 import { registerCitationRoutes } from "./routes/citations.js";
 import { registerAiRoutes } from "./routes/ai.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
@@ -154,6 +155,7 @@ export async function buildApp(overrides: Partial<AppConfig> = {}): Promise<Buil
   await registerFileRoutes(app, db, config, hocuspocus);
   await registerExecuteRoutes(app, db, config, eventBus);
   await registerExportRoutes(app, db, config);
+  await registerBillingRoutes(app, db, config);
   await registerCitationRoutes(app, db, config);
   await registerAiRoutes(app, db, config);
   await registerPluginRoutes(app, db, config);

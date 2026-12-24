@@ -59,9 +59,11 @@ spec:
       securityContext:
         fsGroup: 10001
         runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: web
-          image: nginxinc/nginx-unprivileged:1.27-alpine
+          image: ghcr.io/antux912012/imladris-web:latest
           securityContext:
             runAsUser: 10001
             runAsGroup: 10001
@@ -74,8 +76,22 @@ spec:
             runAsUser: 10001
             runAsGroup: 10001
             allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 30
           envFrom:
             - configMapRef:
                 name: imladris-config
@@ -98,10 +114,28 @@ spec:
               drop: ["ALL"]
           ports:
             - containerPort: 9000
-          envFrom:
-            - configMapRef:
-                name: imladris-config
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 9000
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 9000
+            initialDelaySeconds: 15
+            periodSeconds: 30
           env:
+            - name: WORKSPACES_ROOT
+              value: "/data/workspaces"
+            - name: RUNNER_EXEC_TIMEOUT_MS
+              value: "60000"
+            - name: AIR_GAPPED_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: imladris-config
+                  key: AIR_GAPPED_MODE
             - name: RUNNER_SHARED_SECRET
               valueFrom:
                 secretKeyRef:

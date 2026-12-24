@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path

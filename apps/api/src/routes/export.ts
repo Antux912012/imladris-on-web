@@ -25,7 +25,10 @@ export async function registerExportRoutes(
   db: AppDb,
   config: AppConfig
 ): Promise<void> {
-  app.post("/api/workspaces/:id/export", async (req, reply) => {
+  app.post(
+    "/api/workspaces/:id/export",
+    { config: { rateLimit: { max: 15, timeWindow: "1 minute" } } },
+    async (req, reply) => {
     const { id } = req.params as { id: string };
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "export");
     if (!auth) return;

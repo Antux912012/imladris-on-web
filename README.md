@@ -15,7 +15,7 @@ SPDX-License-Identifier: Apache-2.0
 </p>
 
 <p align="center">
-  <a href="https://github.com/Antux912012/imladris"><img src="https://img.shields.io/badge/Sister%20Project-Imladris%20v0.46.0-5E81AC?style=flat-square" alt="Native Imladris"></a>
+  <a href="https://github.com/Antux912012/imladris"><img src="https://img.shields.io/badge/Sister%20Project-Imladris%20v0.49.3-5E81AC?style=flat-square" alt="Native Imladris"></a>
   <img src="https://img.shields.io/badge/Version-v0.3.0-blue?style=flat-square" alt="Version v0.3.0">
   <img src="https://img.shields.io/badge/Docker%20%7C%20Podman%20%7C%20K8s-Ready-2496ED?style=flat-square" alt="Container Ready">
   <img src="https://img.shields.io/badge/License-Apache--2.0-brightgreen?style=flat-square" alt="Apache-2.0 License">
@@ -73,9 +73,9 @@ Each workspace selects one of two execution models in `imladris-runner`:
 
 ## Parity with Native Imladris
 
-`imladris-on-web` (`v0.3.0`) reaches full functional parity with [native Imladris (`v0.45.0`)](https://github.com/Antux912012/imladris), adapted for browser and container execution:
+`imladris-on-web` (`v0.3.0`) tracks [native Imladris (`v0.49.3`)](https://github.com/Antux912012/imladris), adapted for browser and container execution:
 
-| Capability | Native Imladris (`v0.46.0`) | Imladris on Web (`v0.3.0`) |
+| Capability | Native Imladris (`v0.49.3`) | Imladris on Web (`v0.3.0`) |
 | :--- | :--- | :--- |
 | **Workbench Layout** | Focus Mode + 4-Quad / 6-Quad `RStudioDockGrid` + Coding View | Focus Mode + 4-Quad / 6-Quad `react-resizable-panels` |
 | **Document Formats & RTF** | `.qmd`, `.Rmd`, `.ipynb`, `.md`, `.tex`, `.R`, `.py`, `.ts`, `.html`, `.rtf`, `.csv`, `.tsv`, `.Rproj`, `.bib` | Full `FormatProfile` parity + WYSIWYG `.rtf` editor (`RtfEditorPane`) |

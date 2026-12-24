@@ -99,7 +99,33 @@ export function DemoUpgradeModal() {
           </button>
         </div>
 
-        <div className="mt-5 grid gap-4 md:grid-cols-2">
+        <div
+          className="mt-4 flex flex-col justify-between gap-3 rounded-lg p-4 sm:flex-row sm:items-center"
+          style={{
+            backgroundColor: "rgba(53, 132, 228, 0.08)",
+            border: "1px solid rgba(53, 132, 228, 0.32)",
+          }}
+        >
+          <div>
+            <div className="text-xs font-semibold">
+              Prefer Zero-Ops Managed EU Hosting?
+            </div>
+            <p className="mt-0.5 text-[11px] leading-relaxed" style={{ color: "var(--fg-muted)" }}>
+              Start free (€0 forever, 500 MB) or join the Research Lab pilot (€45/mo academic / €79/mo standard for 10 seats, R/Quarto/TeXLive runners, GDPR DPA).
+            </p>
+          </div>
+          <a
+            href="https://github.com/Antux912012/imladris-on-web/discussions"
+            target="_blank"
+            rel="noreferrer"
+            className="shrink-0 rounded-lg px-3.5 py-2 text-center text-xs font-semibold whitespace-nowrap"
+            style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
+          >
+            Join Cloud Pilot
+          </a>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div
             className="flex flex-col justify-between rounded-lg p-4"
             style={{

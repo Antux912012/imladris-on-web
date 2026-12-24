@@ -135,7 +135,7 @@ export function RibbonBar() {
           title="Insert Python Chunk"
           className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
         >
-          <Code2 className="h-3.5 w-3.5" /> +Python
+          <Code2 className="h-3.5 w-3.5" /> Python
         </button>
         <button
           type="button"
@@ -145,7 +145,7 @@ export function RibbonBar() {
           title="Insert R Chunk"
           className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
         >
-          <Code2 className="h-3.5 w-3.5" /> +R
+          <Code2 className="h-3.5 w-3.5" /> R
         </button>
 
         <button
@@ -180,7 +180,7 @@ export function RibbonBar() {
           title="Insert Quarto Callout"
           className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
         >
-          +Callout
+          Callout
         </button>
 
         <div className="relative">
