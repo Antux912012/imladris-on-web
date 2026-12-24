@@ -39,7 +39,7 @@ const SLIDES = [
     description:
       "Author Quarto (.qmd), R, Python, LaTeX, Markdown, and WYSIWYG Rich Text (.rtf) documents in a 4-Quad, 6-Quad Ultrawide, or Focus workspace with CRDT real-time sync, live KaTeX preview, and Document Outline.",
     highlights: [
-      "18 Ptyxis/Rewaita color palettes + GNOME Accent Colors & Eye-Friendly Sepia",
+      "18 Ptyxis/Rewaita color palettes + GNOME 51 Accent Colors & Eye-Friendly Sepia",
       "Top 10 LaTeX publisher templates (IEEE, Nature, NeurIPS, Springer) & Beamer/Marp/RevealJS decks",
       "Command Palette (Ctrl+K) and 11-Domain Help & Documentation Hub (F1)",
     ],
@@ -101,7 +101,7 @@ export function OnboardingTourModal() {
       onClick={handleClose}
     >
       <div
-        className="flex w-full max-w-xl flex-col overflow-hidden rounded-2xl shadow-2xl"
+        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-2xl shadow-2xl"
         style={{
           backgroundColor: "var(--bg-surface)",
           border: "1px solid var(--border-subtle)",
@@ -130,7 +130,7 @@ export function OnboardingTourModal() {
           </button>
         </div>
 
-        <div className="flex flex-col items-center px-8 py-6 text-center">
+        <div className="flex flex-col items-center overflow-y-auto px-6 py-6 text-center sm:px-8">
           <div
             className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
             style={{

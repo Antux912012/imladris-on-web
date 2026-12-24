@@ -127,34 +127,45 @@ export function DemoUpgradeModal() {
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <div
-            className="flex flex-col justify-between rounded-lg p-4"
+            className="flex h-full min-w-0 flex-col justify-between rounded-lg p-4"
             style={{
               backgroundColor: "var(--bg-sidebar)",
               border: "1px solid var(--border-subtle)",
             }}
           >
             <div>
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Download className="h-4 w-4" style={{ color: "var(--accent)" }} />
-                Imladris Desktop (Offline)
+              <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                <Download className="h-4 w-4 shrink-0" style={{ color: "var(--accent)" }} />
+                <span>Imladris Desktop (Offline)</span>
+                <span
+                  className="rounded-full px-2 py-0.5 font-mono text-[10px] font-medium"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    border: "1px solid var(--border-subtle)",
+                    color: "var(--fg-muted)",
+                  }}
+                >
+                  v0.49.3
+                </span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
-                Native GTK4 &amp; Vala scientific workbench with isolated in-sandbox R/Python/Quarto toolchains,
+                Native Vala/GTK4 (GNOME 51) scientific workbench with isolated in-sandbox R/Python/Quarto toolchains,
                 4/6-quadrant docking, Elrond local AI, and zero telemetry.
               </p>
               <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-mono">
+                <span className="rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--bg-surface)" }}>GNOME 51</span>
                 <span className="rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--bg-surface)" }}>.flatpak</span>
                 <span className="rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--bg-surface)" }}>.deb</span>
                 <span className="rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--bg-surface)" }}>.rpm</span>
                 <span className="rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--bg-surface)" }}>FlatPark</span>
               </div>
             </div>
-            <div className="mt-4 flex flex-wrap gap-2">
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <a
                 href="https://github.com/Antux912012/imladris/releases/latest"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold whitespace-nowrap"
                 style={{
                   backgroundColor: "var(--accent)",
                   color: "var(--accent-fg)",
@@ -166,7 +177,7 @@ export function DemoUpgradeModal() {
                 href="https://flatpark.org/apps/io.github.Antux912012.Imladris/"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-control inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium"
+                className="ui-control inline-flex h-8 items-center rounded-md px-3 text-xs font-medium whitespace-nowrap"
               >
                 FlatPark
               </a>
@@ -174,16 +185,16 @@ export function DemoUpgradeModal() {
           </div>
 
           <div
-            className="flex flex-col justify-between rounded-lg p-4"
+            className="flex h-full min-w-0 flex-col justify-between rounded-lg p-4"
             style={{
               backgroundColor: "var(--bg-sidebar)",
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2 text-sm font-semibold">
-                <Server className="h-4 w-4" style={{ color: "var(--success)" }} />
-                Deploy Imladris on Web
+                <Server className="h-4 w-4 shrink-0" style={{ color: "var(--success)" }} />
+                <span>Deploy Imladris on Web</span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: "var(--fg-muted)" }}>
                 Self-host the full FastAPI + Yjs CRDT + Python/R runner stack on your workstation, lab server, or cluster:
@@ -228,7 +239,7 @@ export function DemoUpgradeModal() {
                 href="https://github.com/Antux912012/imladris-on-web"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="ui-control inline-flex items-center rounded-md px-3 py-1.5 text-xs font-medium"
+                className="ui-control inline-flex h-8 items-center rounded-md px-3 text-xs font-medium whitespace-nowrap"
               >
                 Self-Hosting Guide on GitHub
               </a>

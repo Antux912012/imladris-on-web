@@ -264,7 +264,7 @@ export function PreferencesModal() {
               border: "1px solid var(--border-subtle)",
             }}
           >
-            <h3 className="text-xs font-semibold">GNOME Accent Color</h3>
+            <h3 className="text-xs font-semibold">GNOME 51 Accent Color</h3>
             <div className="flex flex-wrap items-center gap-2.5">
               {GNOME_ACCENT_COLORS.map((acc) => {
                 const selected = accentColor === acc.id;

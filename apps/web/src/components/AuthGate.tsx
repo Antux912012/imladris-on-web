@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useEffect, useState, type FormEvent } from "react";
+import { FolderGit2, Globe } from "lucide-react";
 import type { SsoProviderPublic, User } from "@imladris/shared";
 import {
   api,
@@ -83,37 +84,43 @@ export function AuthGate({ onAuthenticated }: Props) {
 
   return (
     <div
-      className="flex h-full w-full items-center justify-center p-6"
+      className="flex h-full w-full overflow-y-auto px-4 py-8 sm:px-6"
       style={{ backgroundColor: "var(--bg-window)" }}
     >
       <div
-        className="w-full max-w-md rounded-xl p-6 shadow-lg"
+        className="m-auto w-full max-w-md rounded-2xl p-6 shadow-lg sm:p-7"
         style={{
           backgroundColor: "var(--bg-surface)",
           border: "1px solid var(--border-subtle)",
         }}
       >
-        <div className="mb-4 flex items-center gap-3">
+        <div className="mb-5 flex items-center gap-3.5">
           <img
             src="./favicon.svg"
             alt="Imladris on Web"
-            className="h-9 w-9 shrink-0"
+            className="h-10 w-10 shrink-0"
           />
-          <div>
-            <h1 className="text-xl font-semibold leading-tight">Imladris on Web</h1>
-            <p className="text-xs" style={{ color: "var(--fg-muted)" }}>
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold tracking-tight leading-tight">Imladris on Web</h1>
+            <p className="mt-0.5 text-xs leading-snug" style={{ color: "var(--fg-muted)" }}>
               Collaborative Scientific Authoring &amp; Execution Studio
             </p>
           </div>
         </div>
 
-        <div className="mb-4 flex gap-2">
+        <div
+          className="mb-5 grid grid-cols-2 gap-1 rounded-lg p-1"
+          style={{
+            backgroundColor: "var(--bg-sidebar)",
+            border: "1px solid var(--border-subtle)",
+          }}
+        >
           <button
             type="button"
             onClick={() => setMode("login")}
-            className="flex-1 rounded-lg px-3 py-1.5 text-xs font-medium"
+            className="h-8 rounded-md px-3 text-xs font-medium transition-colors"
             style={{
-              backgroundColor: mode === "login" ? "var(--accent)" : "var(--bg-sidebar)",
+              backgroundColor: mode === "login" ? "var(--accent)" : "transparent",
               color: mode === "login" ? "var(--accent-fg)" : "var(--fg-primary)",
             }}
           >
@@ -122,9 +129,9 @@ export function AuthGate({ onAuthenticated }: Props) {
           <button
             type="button"
             onClick={() => setMode("register")}
-            className="flex-1 rounded-lg px-3 py-1.5 text-xs font-medium"
+            className="h-8 rounded-md px-3 text-xs font-medium transition-colors"
             style={{
-              backgroundColor: mode === "register" ? "var(--accent)" : "var(--bg-sidebar)",
+              backgroundColor: mode === "register" ? "var(--accent)" : "transparent",
               color: mode === "register" ? "var(--accent-fg)" : "var(--fg-primary)",
             }}
           >
@@ -240,7 +247,7 @@ export function AuthGate({ onAuthenticated }: Props) {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-60"
+            className="h-9 w-full rounded-lg px-4 text-sm font-medium transition-opacity hover:opacity-95 disabled:opacity-60"
             style={{
               backgroundColor: "var(--accent)",
               color: "var(--accent-fg)",
@@ -254,15 +261,20 @@ export function AuthGate({ onAuthenticated }: Props) {
           </button>
         </form>
 
-        <div
-          className="mt-4 space-y-2 border-t pt-4"
-          style={{ borderColor: "var(--border-subtle)" }}
-        >
+        <div className="my-4 flex items-center gap-3">
+          <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: "var(--fg-muted)" }}>
+            or continue with
+          </span>
+          <div className="h-px flex-1" style={{ backgroundColor: "var(--border-subtle)" }} />
+        </div>
+
+        <div className="space-y-2">
           {ssoProviders.map((prov) => (
             <a
               key={prov.id}
               href={api.getSsoStartUrl(prov.id)}
-              className="ui-control flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold"
+              className="ui-control flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold"
             >
               <span>
                 {prov.protocol === "orcid" ? "ORCID" : prov.protocol.toUpperCase()}
@@ -274,9 +286,10 @@ export function AuthGate({ onAuthenticated }: Props) {
             type="button"
             onClick={() => setShowGitHubForm((v) => !v)}
             disabled={busy}
-            className="ui-control w-full rounded-lg px-4 py-2 text-xs font-semibold"
+            className="ui-control flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-xs font-semibold"
           >
-            Sign in with GitHub (Fork / Repo Workspace)
+            <FolderGit2 className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--accent)" }} />
+            <span>Sign in with GitHub (Fork / Repo Workspace)</span>
           </button>
 
           {showGitHubForm && (
@@ -331,11 +344,29 @@ export function AuthGate({ onAuthenticated }: Props) {
             type="button"
             onClick={handleBrowserStandalone}
             disabled={busy}
-            className="ui-control w-full rounded-lg px-4 py-2 text-xs font-medium"
+            className="ui-control flex h-9 w-full items-center justify-center gap-2 rounded-lg px-4 text-xs font-medium"
           >
-            Open Browser Workspace (Offline / No Server)
+            <Globe className="h-3.5 w-3.5 shrink-0" style={{ color: "var(--fg-muted)" }} />
+            <span>Open Browser Workspace (Offline / No Server)</span>
           </button>
         </div>
+
+        <p
+          className="mt-5 text-center text-[11px]"
+          style={{ color: "var(--fg-muted)" }}
+        >
+          Sister project to{" "}
+          <a
+            href="https://github.com/Antux912012/imladris"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium underline decoration-dotted underline-offset-2"
+            style={{ color: "var(--fg-primary)" }}
+          >
+            Imladris v0.49.3
+          </a>{" "}
+          (GNOME 51) · Web v0.3.0
+        </p>
       </div>
     </div>
   );

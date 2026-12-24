@@ -35,7 +35,7 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Why Imladris on Web?
 
-[Native Imladris](https://github.com/Antux912012/imladris) is a compiled Vala/GTK4 desktop studio built for single-workstation performance. However, multi-author manuscript preparation, classroom instruction, and cross-institutional peer review often require:
+[Native Imladris](https://github.com/Antux912012/imladris) (`v0.49.3`) is a compiled Vala/GTK4 (**GNOME 51**) desktop studio built for single-workstation performance. However, multi-author manuscript preparation, classroom instruction, and cross-institutional peer review often require:
 
 1. **Zero client installation** — collaborators, co-authors, and external reviewers open a browser URL without configuring local Python, R, Quarto, or Pandoc toolchains.
 2. **Conflict-free concurrent editing** — real-time Yjs CRDT synchronization over WebSockets avoids manual Git merge conflicts on `.qmd`, `.Rmd`, and `.ipynb` files while preserving atomic disk persistence.
@@ -75,7 +75,7 @@ Each workspace selects one of two execution models in `imladris-runner`:
 
 `imladris-on-web` (`v0.3.0`) tracks [native Imladris (`v0.49.3`)](https://github.com/Antux912012/imladris), adapted for browser and container execution:
 
-| Capability | Native Imladris (`v0.49.3`) | Imladris on Web (`v0.3.0`) |
+| Capability | Native Imladris (`v0.49.3` · GNOME 51) | Imladris on Web (`v0.3.0`) |
 | :--- | :--- | :--- |
 | **Workbench Layout** | Focus Mode + 4-Quad / 6-Quad `RStudioDockGrid` + Coding View | Focus Mode + 4-Quad / 6-Quad `react-resizable-panels` |
 | **Document Formats & RTF** | `.qmd`, `.Rmd`, `.ipynb`, `.md`, `.tex`, `.R`, `.py`, `.ts`, `.html`, `.rtf`, `.csv`, `.tsv`, `.Rproj`, `.bib` | Full `FormatProfile` parity + WYSIWYG `.rtf` editor (`RtfEditorPane`) |

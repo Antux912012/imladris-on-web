@@ -241,7 +241,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             const found = workspaces.find((w) => w.id === e.target.value) ?? null;
             setActiveWorkspace(found);
           }}
-          className="ui-control max-w-[180px] rounded-md px-2 py-1 text-xs font-medium"
+          className="ui-control h-7 max-w-[180px] rounded-md px-2 text-xs font-medium"
         >
           {workspaces.map((ws) => (
             <option key={ws.id} value={ws.id}>
@@ -254,7 +254,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={onCreateWorkspace}
           title="New Workspace"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <Plus className="h-3.5 w-3.5" />
           <span className="hidden md:inline">New</span>
@@ -262,7 +262,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
 
         {activeFilePath && (
           <span
-            className="ml-1 hidden font-mono text-xs lg:inline"
+            className="ml-1 hidden max-w-[200px] truncate font-mono text-xs lg:inline"
             style={{ color: "var(--fg-muted)" }}
           >
             {activeFilePath}
@@ -293,7 +293,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={() => setShowCommandPaletteModal(true)}
           title="Command Palette (Ctrl+K)"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <Search className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">Commands</span>
@@ -304,7 +304,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={() => openScientificModal("elbereth")}
           title="Scientific Studios (Elbereth, Yavanna, Taniquetil, Arekyer)"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <FlaskConical className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
           <span className="hidden lg:inline">Studios</span>
@@ -314,7 +314,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={() => openQualModal("codebook")}
           title="Qualitative Analysis & Cytoscape Workbench"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <Network className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">Qual</span>
@@ -323,7 +323,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
         <button
           type="button"
           onClick={handleRunAllChunks}
-          className="flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium"
+          className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2.5 text-xs font-medium transition-opacity hover:opacity-95"
           style={{
             backgroundColor: "var(--accent)",
             color: "var(--accent-fg)",
@@ -337,7 +337,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={cycleLayout}
           title="Cycle Layout: Focus → 4-Quad → 6-Quad → Coding"
-          className="ui-control hidden items-center gap-1 rounded-md px-2 py-1 text-xs md:flex"
+          className="ui-control hidden h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs md:inline-flex"
         >
           {workbenchMode === "focus" ? (
             <Columns2 className="h-3.5 w-3.5" />
@@ -352,7 +352,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             type="button"
             onClick={() => setShowGitHubModal(true)}
             title="GitHub Account & Repository Workspace"
-            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
+            className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium"
           >
             <FolderGit2 className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
             <span className="hidden sm:inline">
@@ -368,7 +368,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
               onClick={() => void handleRefreshGitHub()}
               title="Refresh files from GitHub"
               aria-label="Refresh from GitHub"
-              className="ui-control rounded-md p-1.5"
+              className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
             >
               <RefreshCw className="h-3.5 w-3.5" />
             </button>
@@ -376,7 +376,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
               type="button"
               onClick={() => setShowGitHubModal(true)}
               title="Commit & Push changes to GitHub"
-              className="flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold"
+              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold"
               style={{
                 backgroundColor: dirtyCount > 0 ? "var(--accent)" : "var(--bg-sidebar)",
                 color: dirtyCount > 0 ? "var(--accent-fg)" : "var(--fg-primary)",
@@ -395,7 +395,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           <button
             type="button"
             onClick={() => setShowDemoUpgradeModal(true)}
-            className="rounded-md px-2.5 py-1 text-xs font-semibold"
+            className="inline-flex h-7 items-center whitespace-nowrap rounded-md px-2.5 text-xs font-semibold transition-opacity hover:opacity-95"
             style={{
               backgroundColor: "var(--accent)",
               color: "var(--accent-fg)",
@@ -411,7 +411,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             value={selectedToolchain || (toolchains.find((t) => t.isDefault)?.id ?? "")}
             onChange={(e) => void handleToolchainChange(e.target.value)}
             title="Select Containerized Toolchain"
-            className="ui-control hidden max-w-[155px] rounded-md px-2 py-1 text-xs xl:block"
+            className="ui-control hidden h-7 max-w-[155px] rounded-md px-2 text-xs xl:block"
           >
             {toolchains.map((tc) => (
               <option key={tc.id} value={tc.id}>
@@ -426,7 +426,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             type="button"
             onClick={() => setShowClassroomModal(true)}
             title="Classroom & Lab Assignments"
-            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+            className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
           >
             <GraduationCap className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">Classroom</span>
@@ -438,7 +438,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             type="button"
             onClick={() => setShowSignModal(true)}
             title="21 CFR Part 11 Electronic Signature"
-            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+            className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
           >
             <FileSignature className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">Sign</span>
@@ -450,7 +450,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             type="button"
             onClick={() => setShowResearchHubModal(true)}
             title="Research Hub (Peer Review, Git/Zenodo, Templates, Departments, HPC)"
-            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+            className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
           >
             <Layers className="h-3.5 w-3.5" />
             <span className="hidden xl:inline">Hub</span>
@@ -462,7 +462,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
             type="button"
             onClick={() => setShowAdminModal(true)}
             title="Admin Panel Center"
-            className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium"
+            className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-medium"
           >
             <Shield className="h-3.5 w-3.5" style={{ color: "var(--accent)" }} />
             <span className="hidden md:inline">Admin</span>
@@ -473,7 +473,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={() => setShowHistoryModal(true)}
           title="Revision History"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <History className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">History</span>
@@ -483,18 +483,20 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           type="button"
           onClick={() => setShowShareModal(true)}
           title="Share Workspace"
-          className="ui-control flex items-center gap-1 rounded-md px-2 py-1 text-xs"
+          className="ui-control inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md px-2 text-xs"
         >
           <Share2 className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Share</span>
         </button>
+
+        <span className="ui-toolbar-divider hidden sm:inline-block" aria-hidden="true" />
 
         <button
           type="button"
           onClick={() => setShowPluginModal(true)}
           title="Plugins"
           aria-label="Plugins"
-          className="ui-control rounded-md p-1.5"
+          className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         >
           <Puzzle className="h-3.5 w-3.5" />
         </button>
@@ -504,7 +506,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           onClick={() => openHelpHub("")}
           title="Help & Documentation Hub (F1)"
           aria-label="Help Hub"
-          className="ui-control rounded-md p-1.5"
+          className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         >
           <HelpCircle className="h-3.5 w-3.5" />
         </button>
@@ -514,7 +516,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           onClick={() => setShowPreferencesModal(true)}
           title="Preferences & 18 Color Palettes (Ctrl+,)"
           aria-label="Preferences"
-          className="ui-control rounded-md p-1.5"
+          className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         >
           <SlidersHorizontal className="h-3.5 w-3.5" />
         </button>
@@ -524,7 +526,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           onClick={toggleTheme}
           title="Toggle Theme"
           aria-label="Toggle Theme"
-          className="ui-control rounded-md p-1.5"
+          className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         >
           {theme === "light" ? (
             <Moon className="h-3.5 w-3.5" />
@@ -545,7 +547,7 @@ export function HeaderBar({ onCreateWorkspace, onLogout }: Props) {
           onClick={onLogout}
           title="Sign Out"
           aria-label="Sign Out"
-          className="ui-control rounded-md p-1.5"
+          className="ui-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
         >
           <LogOut className="h-3.5 w-3.5" />
         </button>

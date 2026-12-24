@@ -74,14 +74,32 @@ a:focus-visible {
   background-color: var(--bg-hover);
 }
 
+.ui-hover {
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
 .ui-control {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--fg-primary);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .ui-control:hover {
   background-color: var(--bg-hover);
+}
+
+.ui-toolbar-divider {
+  width: 1px;
+  height: 16px;
+  background-color: var(--border-subtle);
+  flex-shrink: 0;
+  margin-inline: 2px;
+}
+
+button:not(:disabled),
+a[href] {
+  cursor: pointer;
 }
 
 .resize-handle-v {

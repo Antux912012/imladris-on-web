@@ -105,7 +105,7 @@ export function RibbonBar() {
           onClick={() => insertIntoEditor("**bold**")}
           title="Bold"
           aria-label="Bold"
-          className="ui-hover rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 w-6 shrink-0 items-center justify-center rounded"
         >
           <Bold className="h-3.5 w-3.5" />
         </button>
@@ -114,7 +114,7 @@ export function RibbonBar() {
           onClick={() => insertIntoEditor("*italic*")}
           title="Italic"
           aria-label="Italic"
-          className="ui-hover rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 w-6 shrink-0 items-center justify-center rounded"
         >
           <Italic className="h-3.5 w-3.5" />
         </button>
@@ -123,17 +123,19 @@ export function RibbonBar() {
           onClick={() => insertIntoEditor("\n## Section\n")}
           title="Heading"
           aria-label="Heading"
-          className="ui-hover rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 w-6 shrink-0 items-center justify-center rounded"
         >
           <Heading2 className="h-3.5 w-3.5" />
         </button>
+        <span className="ui-toolbar-divider" aria-hidden="true" />
+
         <button
           type="button"
           onClick={() =>
             insertIntoEditor('\n```{python}\nprint("Hello")\n```\n')
           }
           title="Insert Python Chunk"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <Code2 className="h-3.5 w-3.5" /> Python
         </button>
@@ -143,16 +145,18 @@ export function RibbonBar() {
             insertIntoEditor('\n```{r}\nprint("Hello R")\n```\n')
           }
           title="Insert R Chunk"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <Code2 className="h-3.5 w-3.5" /> R
         </button>
+
+        <span className="ui-toolbar-divider" aria-hidden="true" />
 
         <button
           type="button"
           onClick={() => setShowMathChemModal(true)}
           title="Math & Chemical Reaction Studio (Ctrl+M)"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <Sigma className="h-3.5 w-3.5" /> Math &amp; Chem
         </button>
@@ -160,7 +164,7 @@ export function RibbonBar() {
           type="button"
           onClick={() => setShowMermaidModal(true)}
           title="Visual Flow & Mermaid Studio (Ctrl+Shift+D)"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <GitBranch className="h-3.5 w-3.5" /> Mermaid
         </button>
@@ -168,7 +172,7 @@ export function RibbonBar() {
           type="button"
           onClick={() => setShowTemplatesModal(true)}
           title="Publisher LaTeX Templates, Decks, .Rproj & .rtf"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <FilePlus2 className="h-3.5 w-3.5" /> Templates
         </button>
@@ -178,7 +182,7 @@ export function RibbonBar() {
             insertIntoEditor('\n::: {.callout-note}\n## Clinical Note\nKey reproducible finding.\n:::\n')
           }
           title="Insert Quarto Callout"
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           Callout
         </button>
@@ -188,7 +192,7 @@ export function RibbonBar() {
             type="button"
             onClick={() => setShowTablePicker((v) => !v)}
             title="Insert Table"
-            className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+            className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
           >
             <Table className="h-3.5 w-3.5" /> Table
           </button>
@@ -205,7 +209,7 @@ export function RibbonBar() {
         <button
           type="button"
           onClick={handleRestartKernel}
-          className="ui-hover flex items-center gap-1 whitespace-nowrap rounded px-2 py-1"
+          className="ui-hover inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2"
         >
           <RotateCcw className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Restart Kernel</span>
@@ -215,7 +219,7 @@ export function RibbonBar() {
           aria-label="Export format"
           value={exportFormat}
           onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
-          className="ui-control rounded px-1.5 py-0.5 text-xs"
+          className="ui-control h-6 rounded px-1.5 text-xs"
         >
           <option value="html">HTML</option>
           <option value="pdf">PDF</option>
@@ -233,7 +237,7 @@ export function RibbonBar() {
           type="button"
           onClick={handleExport}
           disabled={!activeFilePath}
-          className="ui-control flex items-center gap-1 rounded px-2 py-1 font-medium disabled:opacity-50"
+          className="ui-control inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 font-medium disabled:opacity-50"
         >
           <Download className="h-3.5 w-3.5" /> Export
         </button>
