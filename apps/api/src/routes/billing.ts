@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { and, eq, gte, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
-import { requireUser } from "../auth/rbac.js";
+import { authenticateRequest } from "../auth/rbac.js";
 import type { AppConfig } from "../config.js";
 import type { AppDb } from "../db/client.js";
 import { subscriptions, usageEvents } from "../db/schema.js";
@@ -53,8 +53,10 @@ export async function registerBillingRoutes(
 
   // Current authenticated user's entitlements & monthly runner usage
   app.get("/api/billing/entitlements", async (req, reply) => {
-    const user = await requireUser(req, reply, db, config);
-    if (!user) return;
+    const user = await authenticateRequest(req, db, config);
+    if (!user) {
+      return reply.code(401).send({ error: "Authentication required" });
+    }
 
     const entitlements = await getPlanEntitlements(db, user.id);
     const monthStart = new Date();
