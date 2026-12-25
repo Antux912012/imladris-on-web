@@ -344,6 +344,21 @@ CREATE INDEX IF NOT EXISTS idx_compute_jobs_ws_submitted
 
 CREATE INDEX IF NOT EXISTS idx_users_external_subject
   ON users (external_subject);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL DEFAULT 'free',
+  status TEXT NOT NULL DEFAULT 'active',
+  provider_customer_id TEXT,
+  provider_subscription_id TEXT,
+  seats_limit INTEGER NOT NULL DEFAULT 2,
+  storage_limit_mb INTEGER NOT NULL DEFAULT 500,
+  runner_minutes_limit INTEGER NOT NULL DEFAULT 60,
+  academic_discount INTEGER NOT NULL DEFAULT 0,
+  current_period_end INTEGER,
+  updated_at INTEGER NOT NULL
+);
 `;
 
 const POSTGRES_DDL = `
@@ -662,6 +677,21 @@ CREATE INDEX IF NOT EXISTS idx_compute_jobs_ws_submitted
 
 CREATE INDEX IF NOT EXISTS idx_users_external_subject
   ON users (external_subject);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL DEFAULT 'free',
+  status TEXT NOT NULL DEFAULT 'active',
+  provider_customer_id TEXT,
+  provider_subscription_id TEXT,
+  seats_limit INTEGER NOT NULL DEFAULT 2,
+  storage_limit_mb INTEGER NOT NULL DEFAULT 500,
+  runner_minutes_limit INTEGER NOT NULL DEFAULT 60,
+  academic_discount INTEGER NOT NULL DEFAULT 0,
+  current_period_end BIGINT,
+  updated_at BIGINT NOT NULL
+);
 `;
 
 function normalizeParams(params: unknown[]): SQLInputValue[] {

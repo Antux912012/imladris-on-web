@@ -14,6 +14,15 @@ import {
   normalizePlanId,
 } from "../billing/entitlements.js";
 
+const ALLOWED_SUBSCRIPTION_STATUSES = new Set([
+  "active",
+  "trialing",
+  "past_due",
+  "canceled",
+  "paused",
+  "incomplete",
+]);
+
 function verifyWebhookSignature(
   rawBody: string,
   signatureHeader: string | undefined,
@@ -92,53 +101,95 @@ export async function registerBillingRoutes(
   });
 
   // HMAC-verified webhook handler (Paddle / Lemon Squeezy / Stripe adapter)
-  app.post(
-    "/api/billing/webhook",
-    { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
-    async (req, reply) => {
-      const secret = process.env.BILLING_WEBHOOK_SECRET?.trim() ?? "";
-      if (!secret) {
-        return reply.code(503).send({
-          error: "Billing webhooks are not configured on this instance.",
-        });
+  await app.register(async (webhookScope) => {
+    webhookScope.addContentTypeParser(
+      "application/json",
+      { parseAs: "string" },
+      (req, body, done) => {
+        const raw = typeof body === "string" ? body : String(body ?? "");
+        (req as unknown as { rawBody?: string }).rawBody = raw;
+        if (!raw.trim()) {
+          done(null, {});
+          return;
+        }
+        try {
+          done(null, JSON.parse(raw));
+        } catch (err) {
+          done(err as Error, undefined);
+        }
       }
+    );
 
-      const rawBody = JSON.stringify(req.body ?? {});
-      const sig =
-        (req.headers["x-imladris-signature"] as string | undefined) ??
-        (req.headers["x-signature"] as string | undefined);
-      if (!verifyWebhookSignature(rawBody, sig, secret)) {
-        return reply.code(401).send({ error: "Invalid webhook signature" });
-      }
+    webhookScope.post(
+      "/api/billing/webhook",
+      { config: { rateLimit: { max: 60, timeWindow: "1 minute" } } },
+      async (req, reply) => {
+        const secret = process.env.BILLING_WEBHOOK_SECRET?.trim() ?? "";
+        if (!secret) {
+          return reply.code(503).send({
+            error: "Billing webhooks are not configured on this instance.",
+          });
+        }
 
-      const payload = (req.body ?? {}) as {
-        ownerId?: string;
-        plan?: string;
-        status?: string;
-        providerCustomerId?: string;
-        providerSubscriptionId?: string;
-        academicDiscount?: boolean;
-        currentPeriodEnd?: number;
-      };
-      if (!payload.ownerId) {
-        return reply.code(400).send({ error: "Missing ownerId" });
-      }
+        const rawBody =
+          (req as unknown as { rawBody?: string }).rawBody ??
+          JSON.stringify(req.body ?? {});
+        const sig =
+          (req.headers["x-imladris-signature"] as string | undefined) ??
+          (req.headers["x-signature"] as string | undefined);
+        if (!verifyWebhookSignature(rawBody, sig, secret)) {
+          return reply.code(401).send({ error: "Invalid webhook signature" });
+        }
 
-      const planId = normalizePlanId(payload.plan);
-      const spec = PLAN_CATALOG[planId];
-      const now = Date.now();
-      const [existing] = await db
-        .select({ id: subscriptions.id })
-        .from(subscriptions)
-        .where(eq(subscriptions.ownerId, payload.ownerId))
-        .limit(1);
+        const payload = (req.body ?? {}) as {
+          ownerId?: string;
+          plan?: string;
+          status?: string;
+          providerCustomerId?: string;
+          providerSubscriptionId?: string;
+          academicDiscount?: boolean;
+          currentPeriodEnd?: number;
+        };
+        if (!payload.ownerId) {
+          return reply.code(400).send({ error: "Missing ownerId" });
+        }
 
-      if (existing) {
-        await db
-          .update(subscriptions)
-          .set({
+        const status = payload.status === undefined ? "active" : payload.status;
+        if (typeof status !== "string" || !ALLOWED_SUBSCRIPTION_STATUSES.has(status)) {
+          return reply.code(400).send({ error: "Invalid subscription status" });
+        }
+
+        const planId = normalizePlanId(payload.plan);
+        const spec = PLAN_CATALOG[planId];
+        const now = Date.now();
+        const [existing] = await db
+          .select({ id: subscriptions.id })
+          .from(subscriptions)
+          .where(eq(subscriptions.ownerId, payload.ownerId))
+          .limit(1);
+
+        if (existing) {
+          await db
+            .update(subscriptions)
+            .set({
+              plan: planId,
+              status,
+              providerCustomerId: payload.providerCustomerId ?? null,
+              providerSubscriptionId: payload.providerSubscriptionId ?? null,
+              seatsLimit: spec.seatsLimit,
+              storageLimitMb: spec.storageLimitMb,
+              runnerMinutesLimit: spec.runnerMinutesLimit,
+              academicDiscount: Boolean(payload.academicDiscount),
+              currentPeriodEnd: payload.currentPeriodEnd ?? null,
+              updatedAt: now,
+            })
+            .where(eq(subscriptions.id, existing.id));
+        } else {
+          await db.insert(subscriptions).values({
+            id: crypto.randomUUID(),
+            ownerId: payload.ownerId,
             plan: planId,
-            status: payload.status ?? "active",
+            status,
             providerCustomerId: payload.providerCustomerId ?? null,
             providerSubscriptionId: payload.providerSubscriptionId ?? null,
             seatsLimit: spec.seatsLimit,
@@ -147,26 +198,11 @@ export async function registerBillingRoutes(
             academicDiscount: Boolean(payload.academicDiscount),
             currentPeriodEnd: payload.currentPeriodEnd ?? null,
             updatedAt: now,
-          })
-          .where(eq(subscriptions.id, existing.id));
-      } else {
-        await db.insert(subscriptions).values({
-          id: crypto.randomUUID(),
-          ownerId: payload.ownerId,
-          plan: planId,
-          status: payload.status ?? "active",
-          providerCustomerId: payload.providerCustomerId ?? null,
-          providerSubscriptionId: payload.providerSubscriptionId ?? null,
-          seatsLimit: spec.seatsLimit,
-          storageLimitMb: spec.storageLimitMb,
-          runnerMinutesLimit: spec.runnerMinutesLimit,
-          academicDiscount: Boolean(payload.academicDiscount),
-          currentPeriodEnd: payload.currentPeriodEnd ?? null,
-          updatedAt: now,
-        });
-      }
+          });
+        }
 
-      return { ok: true, plan: planId };
-    }
-  );
+        return { ok: true, plan: planId };
+      }
+    );
+  });
 }

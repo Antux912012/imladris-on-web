@@ -52,7 +52,16 @@ async function validateGitRemoteUrl(raw: string): Promise<string | null> {
 
 const ConfigureGitBody = z.object({
   remoteUrl: z.string().url().max(500),
-  branch: z.string().min(1).max(80).default("main"),
+  branch: z
+    .string()
+    .min(1)
+    .max(80)
+    .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/)
+    .refine(
+      (b) => !b.startsWith("-") && !b.includes("..") && !b.includes("//") && !b.endsWith(".lock"),
+      "Invalid Git branch name"
+    )
+    .default("main"),
 });
 
 const SyncGitBody = z.object({
@@ -221,12 +230,14 @@ export async function registerGitAndArchiveRoutes(
         output = await runGit(wsDir, ["status", "--short"]);
       } else if (parsed.data.action === "commit") {
         await runGit(wsDir, ["add", "-A"]);
+        const safeName = auth.user.displayName.replace(/[\r\n\0]/g, "").trim() || "Imladris User";
+        const safeEmail = auth.user.email.replace(/[\r\n\0]/g, "").trim() || "user@imladris.local";
         try {
           output = await runGit(wsDir, [
             "-c",
-            `user.name=${auth.user.displayName}`,
+            `user.name=${safeName}`,
             "-c",
-            `user.email=${auth.user.email}`,
+            `user.email=${safeEmail}`,
             "commit",
             "-m",
             parsed.data.message,
@@ -240,9 +251,19 @@ export async function registerGitAndArchiveRoutes(
           commitHash = null;
         }
       } else if (parsed.data.action === "pull") {
-        output = await runGit(wsDir, ["pull", "--rebase"]);
+        try {
+          output = await runGit(wsDir, ["pull", "--rebase"]);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : "Git pull failed";
+          return reply.code(502).send({ error: `Git pull failed: ${detail}` });
+        }
       } else if (parsed.data.action === "push") {
-        output = await runGit(wsDir, ["push", "-u", "origin", "HEAD"]);
+        try {
+          output = await runGit(wsDir, ["push", "-u", "origin", "HEAD"]);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : "Git push failed";
+          return reply.code(502).send({ error: `Git push failed: ${detail}` });
+        }
       }
 
       await db

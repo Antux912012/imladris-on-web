@@ -270,3 +270,109 @@ def test_runner_security_stateful_exec_timeout_and_export(
         )
         assert r_sql_attach.status_code == 200
         assert r_sql_attach.json()["ok"] is False
+
+
+def test_exporter_subprocess_limits_killpg_lo_profile_and_tmp_cleanup(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import asyncio
+    import signal
+    import pytest
+    from fastapi import HTTPException
+    from app import exporter
+
+    ws_dir = tmp_path / "ws-exp"
+    ws_dir.mkdir(parents=True, exist_ok=True)
+    src = ws_dir / "slides.md"
+    src.write_text("# Slide 1\n\nBody\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        exporter.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in ("pandoc", "soffice") else None,
+    )
+
+    calls: list[tuple[tuple, dict]] = []
+    killed_pg: list[tuple[int, int]] = []
+
+    class FakeProc:
+        def __init__(self, pid: int, on_communicate=None) -> None:
+            self.pid = pid
+            self.returncode = 0
+            self.killed = False
+            self._on_communicate = on_communicate
+
+        async def communicate(self):
+            if self._on_communicate:
+                return await self._on_communicate()
+            return (b"", b"")
+
+        def kill(self) -> None:
+            self.killed = True
+
+        async def wait(self) -> int:
+            return -9
+
+    # 1. ODP success path: verifies isolated lo_profile, start_new_session, preexec_fn, tmp_pptx cleanup
+    async def fake_exec_ok(*cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        if cmd[0] == "/usr/bin/pandoc":
+            out_file = Path(cmd[cmd.index("-o") + 1])
+            out_file.write_bytes(b"fake-pptx")
+            return FakeProc(101)
+        if cmd[0] == "/usr/bin/soffice":
+            outdir = Path(cmd[cmd.index("--outdir") + 1])
+            (outdir / "slides.tmp.odp").write_bytes(b"fake-odp")
+            return FakeProc(102)
+        raise AssertionError(f"Unexpected cmd: {cmd}")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec_ok)
+    res = asyncio.run(exporter.export_document(ws_dir, "slides.md", "odp", False, []))
+    assert res["outputRelPath"] == ".imladris_exports/slides.odp"
+    assert len(calls) == 2
+    for _, kw in calls:
+        assert kw.get("start_new_session") is True
+        assert callable(kw.get("preexec_fn"))
+    soffice_cmd = calls[1][0]
+    expected_profile = (ws_dir / ".imladris_tmp" / "lo_profile").resolve().as_uri()
+    assert f"-env:UserInstallation={expected_profile}" in soffice_cmd
+    assert not (ws_dir / ".imladris_exports" / "slides.tmp.pptx").exists()
+
+    # 2. ODP timeout path: verifies killpg called and tmp_pptx cleaned up
+    async def hang():
+        raise asyncio.TimeoutError
+
+    fake_p1 = FakeProc(201, on_communicate=hang)
+
+    async def fake_exec_timeout(*cmd, **kwargs):
+        out_file = Path(cmd[cmd.index("-o") + 1])
+        out_file.write_bytes(b"partial-pptx")
+        return fake_p1
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec_timeout)
+    monkeypatch.setattr(exporter.os, "killpg", lambda pid, sig: killed_pg.append((pid, sig)))
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(exporter.export_document(ws_dir, "slides.md", "odp", False, []))
+    assert exc_info.value.status_code == 504
+    assert (201, signal.SIGKILL) in killed_pg
+    assert not (ws_dir / ".imladris_exports" / "slides.tmp.pptx").exists()
+
+    # 3. Fallback pandoc timeout with ProcessLookupError falls back to proc.kill()
+    fake_pandoc = FakeProc(301, on_communicate=hang)
+    pandoc_kwargs: list[dict] = []
+
+    async def fake_exec_pandoc_timeout(*cmd, **kwargs):
+        pandoc_kwargs.append(kwargs)
+        return fake_pandoc
+
+    def raise_pl_error(pid, sig):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", fake_exec_pandoc_timeout)
+    monkeypatch.setattr(exporter.os, "killpg", raise_pl_error)
+    with pytest.raises(HTTPException) as exc_info2:
+        asyncio.run(exporter.export_document(ws_dir, "slides.md", "html", False, []))
+    assert exc_info2.value.status_code == 504
+    assert pandoc_kwargs[0].get("start_new_session") is True
+    assert callable(pandoc_kwargs[0].get("preexec_fn"))
+    assert fake_pandoc.killed is True

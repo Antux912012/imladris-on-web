@@ -9,6 +9,7 @@ import html
 import json
 import os
 import shutil
+import signal
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -75,6 +76,22 @@ def _write_minimal_odp(src_text: str, out_path: Path) -> None:
         zf.writestr("META-INF/manifest.xml", manifest_xml, compress_type=zipfile.ZIP_DEFLATED)
 
 
+def _apply_export_limits() -> None:
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
+    except Exception:
+        pass
+
+
+def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, OSError):
+        proc.kill()
+
+
 async def export_document(
     workspace_dir: Path,
     source_rel_path: str,
@@ -126,35 +143,43 @@ async def export_document(
         converted = False
         if pandoc_bin and soffice_bin:
             tmp_pptx = out_dir / f"{stem}.tmp.pptx"
-            p1 = await asyncio.create_subprocess_exec(
-                pandoc_bin, str(src), "-t", "pptx", "-o", str(tmp_pptx),
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
-            )
+            lo_profile_dir = workspace_dir / ".imladris_tmp" / "lo_profile"
             try:
-                await asyncio.wait_for(p1.communicate(), timeout=60)
-            except asyncio.TimeoutError:
-                p1.kill()
-                await p1.wait()
-                tmp_pptx.unlink(missing_ok=True)
-                raise HTTPException(status_code=504, detail="Pandoc PPTX export timed out")
-            if p1.returncode == 0 and tmp_pptx.is_file():
-                p2 = await asyncio.create_subprocess_exec(
-                    soffice_bin, "--headless", "--convert-to", "odp", "--outdir", str(out_dir), str(tmp_pptx),
+                p1 = await asyncio.create_subprocess_exec(
+                    pandoc_bin, str(src), "-t", "pptx", "-o", str(tmp_pptx),
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                     cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
+                    start_new_session=True,
+                    preexec_fn=_apply_export_limits,
                 )
                 try:
-                    await asyncio.wait_for(p2.communicate(), timeout=60)
+                    await asyncio.wait_for(p1.communicate(), timeout=60)
                 except asyncio.TimeoutError:
-                    p2.kill()
-                    await p2.wait()
-                    tmp_pptx.unlink(missing_ok=True)
-                    raise HTTPException(status_code=504, detail="LibreOffice ODP export timed out")
-                gen_odp = out_dir / f"{stem}.tmp.odp"
-                if gen_odp.is_file():
-                    gen_odp.replace(out_path)
-                    converted = True
+                    _kill_process_group(p1)
+                    await p1.wait()
+                    raise HTTPException(status_code=504, detail="Pandoc PPTX export timed out")
+                if p1.returncode == 0 and tmp_pptx.is_file():
+                    lo_profile_dir.mkdir(parents=True, exist_ok=True)
+                    p2 = await asyncio.create_subprocess_exec(
+                        soffice_bin,
+                        f"-env:UserInstallation={lo_profile_dir.resolve().as_uri()}",
+                        "--headless", "--convert-to", "odp", "--outdir", str(out_dir), str(tmp_pptx),
+                        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                        cwd=str(workspace_dir), env=sanitize_env(workspace_dir),
+                        start_new_session=True,
+                        preexec_fn=_apply_export_limits,
+                    )
+                    try:
+                        await asyncio.wait_for(p2.communicate(), timeout=60)
+                    except asyncio.TimeoutError:
+                        _kill_process_group(p2)
+                        await p2.wait()
+                        raise HTTPException(status_code=504, detail="LibreOffice ODP export timed out")
+                    gen_odp = out_dir / f"{stem}.tmp.odp"
+                    if gen_odp.is_file():
+                        gen_odp.replace(out_path)
+                        converted = True
+            finally:
                 tmp_pptx.unlink(missing_ok=True)
         if not converted:
             _write_minimal_odp(src.read_text(encoding="utf-8"), out_path)
@@ -168,14 +193,6 @@ async def export_document(
     src_ext = src.suffix.lower()
     quarto_bin = shutil.which("quarto")
     rscript_bin = shutil.which("Rscript")
-
-    def _apply_export_limits() -> None:
-        try:
-            import resource
-            resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
-        except Exception:
-            pass
 
     if quarto_bin and src_ext in (".qmd", ".ipynb") and export_format in ("html", "pdf", "docx", "revealjs"):
         quarto_args = [
@@ -203,11 +220,7 @@ async def export_document(
         try:
             _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
         except asyncio.TimeoutError:
-            try:
-                import signal
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                proc.kill()
+            _kill_process_group(proc)
             await proc.wait()
             raise HTTPException(status_code=504, detail="Quarto render timed out")
         if proc.returncode != 0 or not out_path.is_file():
@@ -239,11 +252,7 @@ async def export_document(
         try:
             _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=120)
         except asyncio.TimeoutError:
-            try:
-                import signal
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                proc.kill()
+            _kill_process_group(proc)
             await proc.wait()
             raise HTTPException(status_code=504, detail="R Markdown render timed out")
         if proc.returncode != 0 or not out_path.is_file():
@@ -262,11 +271,13 @@ async def export_document(
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(workspace_dir),
                 env=sanitize_env(workspace_dir),
+                start_new_session=True,
+                preexec_fn=_apply_export_limits,
             )
             try:
                 _, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=60)
             except asyncio.TimeoutError:
-                proc.kill()
+                _kill_process_group(proc)
                 await proc.wait()
                 raise HTTPException(status_code=504, detail="Pandoc export timed out")
             if proc.returncode != 0:
