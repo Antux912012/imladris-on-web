@@ -302,8 +302,13 @@ spec:
           envFrom:
             - configMapRef:
                 name: imladris-config
-            - secretRef:
-                name: imladris-secrets
+          env:
+            # Never expose JWT_SECRET or Postgres credentials to untrusted code execution.
+            - name: RUNNER_SHARED_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: imladris-secrets
+                  key: RUNNER_SHARED_SECRET
           volumeMounts:
             - name: workspaces
               mountPath: /data/workspaces

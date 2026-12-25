@@ -61,6 +61,7 @@ services:
       RUNNER_EXEC_TIMEOUT_MS: ${RUNNER_EXEC_TIMEOUT_MS:-60000}
       AI_LOCAL_URL: ${AI_LOCAL_URL:-http://imladris-ollama:11434}
       AI_ALLOW_CLOUD: ${AI_ALLOW_CLOUD:-false}
+      AIR_GAPPED_MODE: ${AIR_GAPPED_MODE:-false}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@imladris.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       ADMIN_DISPLAY_NAME: ${ADMIN_DISPLAY_NAME:-Administrator}
@@ -93,6 +94,7 @@ services:
       AUTH_MODE: ${AUTH_MODE:-team}
       RUNNER_SHARED_SECRET: ${RUNNER_SHARED_SECRET:-change-me-runner-secret}
       RUNNER_MAX_MEM_MB: ${RUNNER_MAX_MEM_MB:-2048}
+      AIR_GAPPED_MODE: ${AIR_GAPPED_MODE:-false}
       WORKSPACES_ROOT: /data/workspaces
     volumes:
       - imladris_workspaces:/data/workspaces

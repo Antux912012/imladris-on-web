@@ -220,9 +220,16 @@ export async function registerComplianceRoutes(
 
       const sha256Hash = crypto.createHash("sha256").update(content, "utf8").digest("hex");
       const signedAt = Date.now();
-      const hmacSecret = process.env.SIGNATURE_HMAC_SECRET || config.jwtSecret;
+      const hmacSecret = process.env.SIGNATURE_HMAC_SECRET?.trim();
+      if (!hmacSecret && config.mode === "vps") {
+        return reply.code(503).send({
+          error:
+            "Electronic signing requires a dedicated SIGNATURE_HMAC_SECRET configured in VPS mode",
+        });
+      }
+      const signingKey = hmacSecret || config.jwtSecret;
       const signatureHash = crypto
-        .createHmac("sha256", hmacSecret)
+        .createHmac("sha256", signingKey)
         .update(
           `${req.params.id}|${parsed.data.path}|${auth.user.id}|${parsed.data.meaning}|${sha256Hash}|${signedAt}`
         )

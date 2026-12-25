@@ -97,14 +97,21 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       DEFAULT_DEV_RUNNER,
       "change-me-in-production-32-chars",
       "change-me-runner-secret",
+      "change-me-64-hex-chars-for-production-deployments-only-local-auto",
+      "change-me-64-hex-chars-for-runner-auth-only-local-auto",
     ]);
-    if (insecureSecrets.has(resolved.jwtSecret) || resolved.jwtSecret.length < 24) {
+    if (
+      insecureSecrets.has(resolved.jwtSecret) ||
+      resolved.jwtSecret.startsWith("change-me-") ||
+      resolved.jwtSecret.length < 24
+    ) {
       throw new Error(
         "IMLADRIS_MODE=vps requires a strong JWT_SECRET (>= 24 chars, not a default placeholder)"
       );
     }
     if (
       insecureSecrets.has(resolved.runnerSharedSecret) ||
+      resolved.runnerSharedSecret.startsWith("change-me-") ||
       resolved.runnerSharedSecret.length < 16
     ) {
       throw new Error(
