@@ -320,6 +320,7 @@ class KernelSession:
                 limit=_STREAM_LIMIT,
                 cwd=str(self.workspace_dir),
                 env=env,
+                start_new_session=True,
                 preexec_fn=_apply_shell_limits,
             )
             stdout_b, stderr_b = await asyncio.wait_for(
