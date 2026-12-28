@@ -1,31 +1,43 @@
 /* SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com> */
 /* SPDX-License-Identifier: Apache-2.0 */
+/* Nord + Astryx Cascading Token System — Imladris on Web v0.4.0 */
 
 @import "tailwindcss";
 
 :root {
   color-scheme: light dark;
-  --bg-window: #fafafa;
-  --bg-header: #ebebeb;
-  --bg-surface: #ffffff;
-  --bg-sidebar: #f3f3f3;
-  --bg-hover: rgba(0, 0, 0, 0.06);
-  --fg-primary: #2e3436;
-  --fg-muted: #5e6469;
-  --border-subtle: #d5d5d5;
-  --resize-handle: rgba(0, 0, 0, 0.12);
-  --accent: #3584e4;
-  --accent-fg: #ffffff;
-  --success: #26a269;
-  --warning: #e66100;
-  --danger: #c01c28;
-  --font-sans: "Cantarell", "Inter", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Source Code Pro", ui-monospace, monospace;
+  /* Official Nord Snow Storm (Light) + AA-verified Frost (#43658c >= 5.7:1) */
+  --bg-window: #eceff4;
+  --bg-header: #e5e9f0;
+  --bg-surface: #f8f9fb;
+  --bg-paper: #ffffff;
+  --bg-sidebar: #e5e9f0;
+  --bg-code: #e9edf3;
+  --bg-hover: rgba(46, 52, 64, 0.06);
+  --fg-primary: #2e3440;
+  --fg-secondary: #3b4252;
+  --fg-muted: #4c566a;
+  --border-subtle: rgba(46, 52, 64, 0.13);
+  --border-strong: rgba(67, 101, 140, 0.45);
+  --resize-handle: rgba(46, 52, 64, 0.13);
+  --grid-line: rgba(46, 52, 64, 0.035);
+  --accent: #43658c;
+  --accent-hover: #355172;
+  --accent-soft: rgba(67, 101, 140, 0.10);
+  --accent-fg: #f8f9fb;
+  --frost-teal: #356f6e;
+  --success: #496a35;
+  --warning: #855d18;
+  --danger: #9f3f48;
+  --font-serif: "IBM Plex Serif", "Newsreader", "Liberation Serif", Georgia, serif;
+  --font-sans: "Inter", "Cantarell", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", "Source Code Pro", ui-monospace, monospace;
   --editor-font-size: 13.5px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [data-sepia="true"] {
-  filter: sepia(0.22) contrast(0.96) brightness(0.98);
+  filter: sepia(0.20) contrast(0.96) brightness(0.98);
 }
 
 [data-theme="light"] {
@@ -34,20 +46,29 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-window: #1e1e1e;
-  --bg-header: #2a2a2a;
-  --bg-surface: #242424;
-  --bg-sidebar: #202020;
-  --bg-hover: rgba(255, 255, 255, 0.08);
-  --fg-primary: #eeeeee;
-  --fg-muted: #9a9996;
-  --border-subtle: #3d3d3d;
-  --resize-handle: rgba(255, 255, 255, 0.14);
-  --accent: #62a0ea;
-  --accent-fg: #111111;
-  --success: #33d17a;
-  --warning: #ff7800;
-  --danger: #e01b24;
+  /* Official Nord Polar Night (Dark) + Frost Nord8 (#88c0d0) */
+  --bg-window: #2e3440;
+  --bg-header: #272c36;
+  --bg-surface: #353c4a;
+  --bg-paper: #3b4252;
+  --bg-sidebar: #292f3a;
+  --bg-code: #232831;
+  --bg-hover: rgba(216, 222, 233, 0.08);
+  --fg-primary: #eceff4;
+  --fg-secondary: #d8dee9;
+  --fg-muted: #b3bdcc;
+  --border-subtle: rgba(216, 222, 233, 0.13);
+  --border-strong: rgba(136, 192, 208, 0.45);
+  --resize-handle: rgba(216, 222, 233, 0.13);
+  --grid-line: rgba(216, 222, 233, 0.028);
+  --accent: #88c0d0;
+  --accent-hover: #9fd0de;
+  --accent-soft: rgba(136, 192, 208, 0.12);
+  --accent-fg: #2e3440;
+  --frost-teal: #8fbcbb;
+  --success: #a3be8c;
+  --warning: #ebcb8b;
+  --danger: #bf616a;
 }
 
 html,
@@ -60,6 +81,15 @@ body,
   font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.auth-backdrop {
+  background-color: var(--bg-window);
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 64px;
 }
 
 button:focus-visible,
@@ -70,23 +100,22 @@ a:focus-visible {
   outline-offset: 1px;
 }
 
+.ui-hover {
+  transition: background-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
 .ui-hover:hover {
   background-color: var(--bg-hover);
-}
-
-.ui-hover {
-  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .ui-control {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   color: var(--fg-primary);
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
 }
-
 .ui-control:hover {
   background-color: var(--bg-hover);
+  border-color: var(--border-strong);
 }
 
 .ui-toolbar-divider {
@@ -103,9 +132,9 @@ a[href] {
 }
 
 .resize-handle-v {
-  width: 3px;
+  width: 2px;
   background-color: var(--resize-handle);
-  transition: background-color 120ms ease;
+  transition: background-color 140ms var(--ease-out);
 }
 .resize-handle-v:hover,
 .resize-handle-v[data-resize-handle-active] {
@@ -113,9 +142,9 @@ a[href] {
 }
 
 .resize-handle-h {
-  height: 3px;
+  height: 2px;
   background-color: var(--resize-handle);
-  transition: background-color 120ms ease;
+  transition: background-color 140ms var(--ease-out);
 }
 .resize-handle-h:hover,
 .resize-handle-h[data-resize-handle-active] {
@@ -132,6 +161,9 @@ a[href] {
 h1, h2, h3 {
   text-wrap: balance;
 }
+p {
+  text-wrap: pretty;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -144,7 +176,7 @@ h1, h2, h3 {
   height: 100%;
   font-family: var(--font-mono);
   font-size: var(--editor-font-size, 13.5px);
-  background-color: var(--bg-surface);
+  background-color: var(--bg-paper);
   color: var(--fg-primary);
 }
 
