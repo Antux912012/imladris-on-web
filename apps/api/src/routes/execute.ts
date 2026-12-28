@@ -63,10 +63,18 @@ export async function registerExecuteRoutes(
     let toolchainImage: string | undefined;
     if (activeToolchainId) {
       const [tc] = await db
-        .select({ imageRef: toolchainProfiles.imageRef })
+        .select({
+          imageRef: toolchainProfiles.imageRef,
+          enabled: toolchainProfiles.enabled,
+        })
         .from(toolchainProfiles)
         .where(eq(toolchainProfiles.id, activeToolchainId))
         .limit(1);
+      if (parsed.data.toolchainId && (!tc || tc.enabled !== true)) {
+        return reply
+          .code(400)
+          .send({ error: "Selected toolchain profile is disabled or not found" });
+      }
       toolchainImage = tc?.imageRef;
     }
 

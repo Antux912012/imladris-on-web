@@ -54,6 +54,7 @@ class KernelSession:
         self.key = key
         self.workspace_dir = workspace_dir
         self.proc: asyncio.subprocess.Process | None = None
+        self.active_shell_procs: set[asyncio.subprocess.Process] = set()
         self.sql_conn: sqlite3.Connection | None = None
         self.lock = asyncio.Lock()
         self.last_env: list[dict[str, Any]] = []
@@ -89,7 +90,6 @@ class KernelSession:
         def _apply_limits() -> None:
             try:
                 import resource
-                resource.setrlimit(resource.RLIMIT_CPU, (120, 120))
                 resource.setrlimit(resource.RLIMIT_FSIZE, (256 * 1024 * 1024, 256 * 1024 * 1024))
                 mem_mb = int(os.environ.get("RUNNER_MAX_MEM_MB", "2048") or "2048")
                 if mem_mb > 0:
@@ -118,6 +118,10 @@ class KernelSession:
         return self.proc
 
     async def restart(self) -> None:
+        shell_procs = list(self.active_shell_procs)
+        self.active_shell_procs.clear()
+        for sp in shell_procs:
+            await self._terminate_proc(sp)
         async with self.lock:
             if self.proc is not None:
                 await self._terminate_proc(self.proc)
@@ -298,7 +302,7 @@ class KernelSession:
         self.last_used = started
         env = sanitize_env(self.workspace_dir)
         if engine == "bash":
-            cmd = ["bash", "-lc", code]
+            cmd = ["bash", "-c", code]
         elif engine == "julia":
             cmd = ["julia", "-e", code]
         else:
@@ -323,6 +327,7 @@ class KernelSession:
                 start_new_session=True,
                 preexec_fn=_apply_shell_limits,
             )
+            self.active_shell_procs.add(proc)
             stdout_b, stderr_b = await asyncio.wait_for(
                 proc.communicate(), timeout=max(0.1, timeout_ms / 1000.0)
             )
@@ -360,6 +365,9 @@ class KernelSession:
                 "env": self.last_env,
                 "durationMs": int((time.monotonic() - started) * 1000),
             }
+        finally:
+            if proc is not None:
+                self.active_shell_procs.discard(proc)
 
 
 class SessionManager:

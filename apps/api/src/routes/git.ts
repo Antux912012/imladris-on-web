@@ -27,8 +27,8 @@ function safeWorkspaceDir(workspacesRoot: string, workspaceId: string): string {
 async function validateGitRemoteUrl(raw: string): Promise<string | null> {
   try {
     const u = new URL(raw.trim());
-    if (u.protocol !== "https:" && u.protocol !== "ssh:") {
-      return "Only https:// and ssh:// Git remote URLs are allowed";
+    if (u.protocol !== "https:") {
+      return "Only https:// Git remote URLs are allowed";
     }
     const { isPrivateOrLoopbackIp } = await import("../security/ssrf.js");
     const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -229,7 +229,15 @@ export async function registerGitAndArchiveRoutes(
       if (parsed.data.action === "status") {
         output = await runGit(wsDir, ["status", "--short"]);
       } else if (parsed.data.action === "commit") {
-        await runGit(wsDir, ["add", "-A"]);
+        await runGit(wsDir, [
+          "add",
+          "-A",
+          "--",
+          ".",
+          ":(exclude).imladris_exports/**",
+          ":(exclude).imladris_tmp/**",
+          ":(exclude)archive-*.mallorn.json",
+        ]);
         const safeName = auth.user.displayName.replace(/[\r\n\0]/g, "").trim() || "Imladris User";
         const safeEmail = auth.user.email.replace(/[\r\n\0]/g, "").trim() || "user@imladris.local";
         try {
@@ -356,33 +364,50 @@ export async function registerGitAndArchiveRoutes(
           parsed.data.provider === "zenodo"
             ? "https://zenodo.org"
             : "https://sandbox.zenodo.org";
-        const resp = await fetch(`${host}/api/deposit/depositions`, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${parsed.data.apiToken}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            metadata: {
-              title: parsed.data.title.trim(),
-              upload_type: "publication",
-              publication_type: "article",
-              description: parsed.data.description.trim(),
-              creators: [{ name: auth.user.displayName }],
+        let resp: Response;
+        try {
+          resp = await fetch(`${host}/api/deposit/depositions`, {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${parsed.data.apiToken}`,
+              "Content-Type": "application/json",
             },
-          }),
-          signal: AbortSignal.timeout(10000),
-        });
-        if (resp.ok) {
-          const data = (await resp.json()) as {
-            id?: number;
-            metadata?: { prereserve_doi?: { doi?: string } };
-          };
-          depositId = data.id ? String(data.id) : null;
-          doiUrl = data.metadata?.prereserve_doi?.doi
-            ? `https://doi.org/${data.metadata.prereserve_doi.doi}`
-            : null;
+            body: JSON.stringify({
+              metadata: {
+                title: parsed.data.title.trim(),
+                upload_type: "publication",
+                publication_type: "article",
+                description: parsed.data.description.trim(),
+                creators: [{ name: auth.user.displayName }],
+              },
+            }),
+            signal: AbortSignal.timeout(10000),
+          });
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : "Zenodo API unreachable";
+          return reply.code(502).send({
+            error: `Zenodo deposit request failed: ${detail}`,
+            upstreamError: true,
+            archiveFileName,
+            fileCount: manifestFiles.length,
+          });
         }
+        if (!resp.ok) {
+          return reply.code(502).send({
+            error: `Zenodo API returned HTTP ${resp.status}`,
+            upstreamError: true,
+            archiveFileName,
+            fileCount: manifestFiles.length,
+          });
+        }
+        const data = (await resp.json()) as {
+          id?: number;
+          metadata?: { prereserve_doi?: { doi?: string } };
+        };
+        depositId = data.id ? String(data.id) : null;
+        doiUrl = data.metadata?.prereserve_doi?.doi
+          ? `https://doi.org/${data.metadata.prereserve_doi.doi}`
+          : null;
       }
 
       await recordAuditEvent(db, {

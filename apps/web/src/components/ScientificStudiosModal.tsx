@@ -1044,10 +1044,10 @@ export function ScientificStudiosModal() {
                     </div>
                   </div>
 
-                  {/* Per-residue pLDDT SVG confidence track */}
+                  {/* Global pLDDT fraction distribution SVG track */}
                   <div>
                     <div className="mb-1 text-xs font-medium">
-                      Per-Residue pLDDT Structural Confidence Plot
+                      Global pLDDT Confidence Distribution (Summary Fractions)
                     </div>
                     <svg viewBox="0 0 600 120" className="h-32 w-full rounded-lg" style={{ backgroundColor: "var(--bg-surface)" }}>
                       {[50, 70, 90].map((th) => {

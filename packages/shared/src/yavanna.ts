@@ -114,6 +114,79 @@ export function reverseComplement(sequence: string): string {
   return out;
 }
 
+// SantaLucia (1998) unified nearest-neighbor DNA parameters (dH in kcal/mol, dS in cal/(mol*K))
+const NN_PARAMS_DNA: Record<string, { dH: number; dS: number }> = {
+  AA: { dH: -7.9, dS: -22.2 },
+  TT: { dH: -7.9, dS: -22.2 },
+  AT: { dH: -7.2, dS: -20.4 },
+  TA: { dH: -7.2, dS: -21.3 },
+  CA: { dH: -8.5, dS: -22.7 },
+  TG: { dH: -8.5, dS: -22.7 },
+  GT: { dH: -8.4, dS: -22.4 },
+  AC: { dH: -8.4, dS: -22.4 },
+  CT: { dH: -7.8, dS: -21.0 },
+  AG: { dH: -7.8, dS: -21.0 },
+  GA: { dH: -8.2, dS: -22.2 },
+  TC: { dH: -8.2, dS: -22.2 },
+  CG: { dH: -10.6, dS: -27.2 },
+  GC: { dH: -9.8, dS: -24.4 },
+  GG: { dH: -8.0, dS: -19.9 },
+  CC: { dH: -8.0, dS: -19.9 },
+};
+
+/**
+ * SantaLucia (1998) nearest-neighbor DNA Tm calculation with monovalent salt correction.
+ * Returns null for sequences shorter than 8 nt or containing non-ACGT bases.
+ */
+export function calculateSantaLuciaTm(
+  sequence: string,
+  naConcentrationMm = 50,
+  oligoConcentrationNm = 250
+): number | null {
+  const seq = sequence.toUpperCase();
+  const n = seq.length;
+  if (n < 8 || !/^[ACGT]+$/.test(seq)) return null;
+
+  let dH = 0;
+  let dS = 0;
+  for (let i = 0; i < n - 1; i++) {
+    const pair = seq.slice(i, i + 2);
+    const param = NN_PARAMS_DNA[pair];
+    if (!param) return null;
+    dH += param.dH;
+    dS += param.dS;
+  }
+
+  // Initiation parameters (SantaLucia 1998)
+  const first = seq[0]!;
+  const last = seq[n - 1]!;
+  for (const endBase of [first, last]) {
+    if (endBase === "G" || endBase === "C") {
+      dH += 0.1;
+      dS += -2.8;
+    } else {
+      dH += 2.3;
+      dS += 4.1;
+    }
+  }
+
+  // Symmetry correction for self-complementary sequences
+  const isSelfComp = seq === reverseComplement(seq);
+  if (isSelfComp) {
+    dS += -1.4;
+  }
+
+  // Monovalent salt correction (SantaLucia 1998, Eq. 22)
+  const naM = Math.max(1, naConcentrationMm) / 1000.0;
+  const dSSalt = dS + 0.368 * (n - 1) * Math.log(naM);
+  const ctM = Math.max(1, oligoConcentrationNm) * 1e-9;
+  const R = 1.987; // cal / (mol * K)
+  const denom = dSSalt + R * Math.log(ctM / (isSelfComp ? 1 : 4));
+  if (denom === 0) return null;
+
+  return (dH * 1000.0) / denom - 273.15;
+}
+
 /**
  * Computes primer/oligonucleotide biophysical metrics matching native Yavanna BioEntityPopover.
  * Supports all 16 IUPAC degenerate bases and optional Na+ salt adjustment relative to 50 mM Na+.
@@ -155,11 +228,17 @@ export function analyzeOligo(
 
   let tmCelsius = 0.0;
   if (n > 0) {
-    if (n < 14) {
-      // Wallace Rule (degenerate-aware)
+    const nnTm =
+      !isRna && !isMixed && countDegenerate === 0 && n >= 8
+        ? calculateSantaLuciaTm(cleaned, naMm)
+        : null;
+    if (nnTm !== null) {
+      tmCelsius = nnTm;
+    } else if (n < 14) {
+      // Wallace Rule fallback (degenerate-aware / short oligos)
       tmCelsius = 2.0 * effAT + 4.0 * effGC;
     } else {
-      // Salt-adjusted Marmur-Doty (baseline 50 mM Na+) + Howley/Schildkraut salt correction
+      // Salt-adjusted Marmur-Doty fallback (RNA / degenerate IUPAC)
       const baseTm = 64.9 + (41.0 * (effGC - 16.4)) / n;
       const saltAdj =
         Math.abs(naMm - 50) > 1e-6 ? 16.6 * Math.log10(naMm / 50.0) : 0.0;

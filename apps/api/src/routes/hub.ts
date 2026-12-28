@@ -229,6 +229,7 @@ export async function registerHubRoutes(
     }
 
     let bibtex = parsed.data.bibtexFallback ?? "";
+    let partialWarning: string | undefined;
     if (!config.airGappedMode && !bibtex) {
       try {
         const url = `https://api.zotero.org/groups/${encodeURIComponent(parsed.data.groupId)}/items?format=bibtex&limit=100`;
@@ -240,9 +241,11 @@ export async function registerHubRoutes(
         });
         if (resp.ok) {
           bibtex = await resp.text();
+        } else {
+          partialWarning = `Zotero API returned HTTP ${resp.status}; saved library with empty BibTeX cache.`;
         }
-      } catch {
-        // Keep empty or fallback
+      } catch (err) {
+        partialWarning = `Zotero live fetch failed (${err instanceof Error ? err.message : "network error"}); saved library with empty BibTeX cache.`;
       }
     }
 
@@ -264,6 +267,7 @@ export async function registerHubRoutes(
         bibtexCache: bibtex,
         syncedAt,
       },
+      ...(partialWarning ? { partialWarning } : {}),
     });
   });
 }

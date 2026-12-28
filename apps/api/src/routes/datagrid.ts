@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import fs from "node:fs/promises";
+import { promisify } from "node:util";
 import zlib from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import { parseTabularData } from "@imladris/shared";
@@ -11,6 +12,7 @@ import { requireWorkspacePermission } from "../auth/rbac.js";
 import { PathTraversalError, resolveSafeWorkspacePath } from "./files.js";
 import { resolveSessionContext } from "./execute.js";
 
+const gunzipAsync = promisify(zlib.gunzip);
 const MAX_RAW_BYTES = 16 * 1024 * 1024; // 16 MiB raw file cap
 const MAX_GUNZIP_BYTES = 32 * 1024 * 1024; // 32 MiB decompressed cap to block gzip bombs
 
@@ -113,7 +115,7 @@ export async function registerDataGridRoutes(
 
       if (normalizedRel.toLowerCase().endsWith(".gz")) {
         try {
-          const decompressed = zlib.gunzipSync(rawBuf, {
+          const decompressed = await gunzipAsync(rawBuf, {
             maxOutputLength: MAX_GUNZIP_BYTES,
           });
           textContent = decompressed.toString("utf8");

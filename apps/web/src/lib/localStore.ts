@@ -392,9 +392,15 @@ export const localStandaloneApi = {
     let ext: string = format;
     if (format === "html") {
       mime = "text/html;charset=utf-8";
-      outContent = `<!doctype html><html><head><meta charset="utf-8"><title>${baseName}</title></head><body><pre>${content
+      const safeTitle = baseName
         .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")}</pre></body></html>`;
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+      outContent = `<!doctype html><html><head><meta charset="utf-8"><title>${safeTitle}</title></head><body><pre>${content
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")}</pre></body></html>`;
     } else if (format === "latex") {
       ext = "tex";
     }

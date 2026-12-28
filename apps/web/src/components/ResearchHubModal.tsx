@@ -237,7 +237,15 @@ export function ResearchHubModal() {
                   {!l.revoked ? (
                     <button
                       type="button"
-                      onClick={() => void api.revokeReviewLink(activeWorkspace.id, l.token).then(loadData)}
+                      onClick={async () => {
+                        setError(null);
+                        try {
+                          await api.revokeReviewLink(activeWorkspace.id, l.token);
+                          await loadData();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : "Failed to revoke review link");
+                        }
+                      }}
                       className="ui-control rounded px-2.5 py-1 text-[11px]"
                       style={{ color: "var(--danger)" }}
                     >
@@ -277,12 +285,16 @@ export function ResearchHubModal() {
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    void api.configureGit(activeWorkspace.id, gitRemoteUrl, gitBranch).then(() => {
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      await api.configureGit(activeWorkspace.id, gitRemoteUrl, gitBranch);
                       setStatusMsg("Git remote configured.");
-                      return loadData();
-                    })
-                  }
+                      await loadData();
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Failed to configure Git remote");
+                    }
+                  }}
                   className="ui-control rounded px-3 py-1.5 text-xs font-medium"
                 >
                   Save Remote
@@ -299,12 +311,16 @@ export function ResearchHubModal() {
                 />
                 <button
                   type="button"
-                  onClick={() =>
-                    void api.syncGit(activeWorkspace.id, "commit", gitCommitMsg).then((r) => {
+                  onClick={async () => {
+                    setError(null);
+                    try {
+                      const r = await api.syncGit(activeWorkspace.id, "commit", gitCommitMsg);
                       setGitStatusText(r.output);
                       setStatusMsg(r.commitHash ? `Committed ${r.commitHash}` : "Commit ran.");
-                    })
-                  }
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Git commit failed");
+                    }
+                  }}
                   className="rounded px-3 py-1.5 text-xs font-semibold"
                   style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
                 >
@@ -386,10 +402,15 @@ export function ResearchHubModal() {
                   <button
                     type="button"
                     onClick={async () => {
-                      const res = await api.instantiateTemplate(tpl.id);
-                      setWorkspaces([...workspaces, res.workspace]);
-                      setActiveWorkspace(res.workspace);
-                      setShowResearchHubModal(false);
+                      setError(null);
+                      try {
+                        const res = await api.instantiateTemplate(tpl.id);
+                        setWorkspaces([...workspaces, res.workspace]);
+                        setActiveWorkspace(res.workspace);
+                        setShowResearchHubModal(false);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "Failed to instantiate template");
+                      }
                     }}
                     className="mt-3 rounded px-3 py-1.5 text-xs font-semibold"
                     style={{ backgroundColor: "var(--accent)", color: "var(--accent-fg)" }}
@@ -403,10 +424,16 @@ export function ResearchHubModal() {
             <form
               onSubmit={async (e: FormEvent) => {
                 e.preventDefault();
-                await api.syncZoteroLibrary({ name: zoteroName, groupId: zoteroGroupId });
-                setZoteroName("");
-                setZoteroGroupId("");
-                setStatusMsg("Zotero group library synced.");
+                setError(null);
+                try {
+                  const res = await api.syncZoteroLibrary({ name: zoteroName, groupId: zoteroGroupId });
+                  setZoteroName("");
+                  setZoteroGroupId("");
+                  const warning = (res as { partialWarning?: string }).partialWarning;
+                  setStatusMsg(warning ? `Zotero saved with warning: ${warning}` : "Zotero group library synced.");
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to sync Zotero library");
+                }
               }}
               className="flex flex-wrap items-center gap-2 rounded-xl p-4"
               style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }}
@@ -446,10 +473,15 @@ export function ResearchHubModal() {
               <form
                 onSubmit={async (e: FormEvent) => {
                   e.preventDefault();
-                  await api.createDepartment(deptName, deptQuota);
-                  setDeptName("");
-                  setStatusMsg("Department created.");
-                  await loadData();
+                  setError(null);
+                  try {
+                    await api.createDepartment(deptName, deptQuota);
+                    setDeptName("");
+                    setStatusMsg("Department created.");
+                    await loadData();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : "Failed to create department");
+                  }
                 }}
                 className="flex flex-wrap items-center gap-2 rounded-xl p-4"
                 style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }}
@@ -511,13 +543,18 @@ export function ResearchHubModal() {
             <form
               onSubmit={async (e: FormEvent) => {
                 e.preventDefault();
-                await api.submitHpcJob(activeWorkspace.id, {
-                  engine: hpcEngine,
-                  target: hpcTarget,
-                  code: hpcCode,
-                });
-                setStatusMsg("HPC / GPU job queued.");
-                await loadData();
+                setError(null);
+                try {
+                  await api.submitHpcJob(activeWorkspace.id, {
+                    engine: hpcEngine,
+                    target: hpcTarget,
+                    code: hpcCode,
+                  });
+                  setStatusMsg("HPC / GPU job queued.");
+                  await loadData();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Failed to submit HPC job");
+                }
               }}
               className="space-y-3 rounded-xl p-4"
               style={{ backgroundColor: "var(--bg-sidebar)", border: "1px solid var(--border-subtle)" }}

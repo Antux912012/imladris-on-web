@@ -11,6 +11,15 @@ import { inviteTokens, users } from "../db/schema.js";
 import { SESSION_COOKIE_NAME, signSessionToken } from "../auth/jwt.js";
 import { hashPassword, verifyPassword } from "../auth/password.js";
 import { authenticateRequest } from "../auth/rbac.js";
+import { recordAuditEvent } from "../audit/logger.js";
+
+let dummyArgon2idHashPromise: Promise<string> | null = null;
+function getDummyArgon2idHash(): Promise<string> {
+  if (!dummyArgon2idHashPromise) {
+    dummyArgon2idHashPromise = hashPassword(crypto.randomBytes(32).toString("hex"));
+  }
+  return dummyArgon2idHashPromise;
+}
 
 const AVATAR_COLORS = [
   "#3584e4",
@@ -52,6 +61,9 @@ export async function registerAuthRoutes(
   db: AppDb,
   config: AppConfig
 ): Promise<void> {
+  // Precompute a real Argon2id dummy hash once at startup for login timing equalization
+  await getDummyArgon2idHash();
+
   app.post(
     "/api/auth/register",
     { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } },
@@ -159,6 +171,12 @@ export async function registerAuthRoutes(
           disabled: false,
           createdAt,
         });
+        await recordAuditEvent(db, {
+          userId: id,
+          action: "auth_register",
+          payload: { email, systemRole: firstInTx ? "ADMIN" : "USER" },
+          tx,
+        });
       });
     } catch (err) {
       if (claimedInviteToken) {
@@ -211,18 +229,31 @@ export async function registerAuthRoutes(
       .where(eq(users.email, email))
       .limit(1);
 
-    // Precomputed Argon2id hash to equalize latency on unknown emails
-    const DUMMY_ARGON2ID_HASH =
-      "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHR2YWx1ZQ$AAAAAAAAAAAAAAAAAAAAAA";
+    // Precomputed real Argon2id hash to equalize latency on unknown emails
+    const dummyHash = await getDummyArgon2idHash();
     const passwordOk = user
       ? await verifyPassword(user.passwordHash, parsed.data.password)
-      : await verifyPassword(DUMMY_ARGON2ID_HASH, parsed.data.password).catch(() => false);
+      : await verifyPassword(dummyHash, parsed.data.password).catch(() => false);
 
     if (!user || !passwordOk) {
+      await recordAuditEvent(db, {
+        userId: user?.id ?? null,
+        action: "auth_login_failed",
+        payload: { email },
+      }).catch((err) => {
+        console.error("[audit] Failed to record login failure:", err);
+      });
       return reply.code(401).send({ error: "Invalid email or password" });
     }
 
     if (user.disabled) {
+      await recordAuditEvent(db, {
+        userId: user.id,
+        action: "auth_login_failed",
+        payload: { email, reason: "disabled" },
+      }).catch((err) => {
+        console.error("[audit] Failed to record disabled login failure:", err);
+      });
       return reply.code(403).send({
         error: "Account is disabled. Contact your administrator.",
       });
@@ -237,6 +268,14 @@ export async function registerAuthRoutes(
       token,
       req.protocol === "https" || config.publicUrl.startsWith("https://")
     );
+
+    await recordAuditEvent(db, {
+      userId: user.id,
+      action: "auth_login",
+      payload: { email: user.email },
+    }).catch((err) => {
+      console.error("[audit] Failed to record login audit:", err);
+    });
 
     return reply.send({
       user: {

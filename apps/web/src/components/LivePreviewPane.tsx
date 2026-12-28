@@ -39,6 +39,16 @@ function renderMathAndMarkdown(raw: string, dark: boolean): string {
     }
   );
 
+  // Protect fenced code blocks (``` / ~~~) and inline backticks from math regexes
+  const codeTokens: string[] = [];
+  text = text.replace(
+    /(^|\n)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n\2[ \t]*(?=\n|$)|$)|(`+)([^`\n]+?)\3/g,
+    (match) => {
+      const idx = codeTokens.push(match) - 1;
+      return `\uE000IML_CODE_${idx}\uE001`;
+    }
+  );
+
   // Replace display math $$...$$
   text = text.replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) => {
     try {
@@ -56,6 +66,12 @@ function renderMathAndMarkdown(raw: string, dark: boolean): string {
       return expr;
     }
   });
+
+  // Restore protected code blocks and inline code spans
+  text = text.replace(
+    /\uE000IML_CODE_(\d+)\uE001/g,
+    (_m, idx: string) => codeTokens[Number(idx)] ?? ""
+  );
 
   const bodyHtml = sanitizePreviewHtml(marked.parse(text, { async: false }) as string);
   const bg = dark ? "#1e1e1e" : "#ffffff";

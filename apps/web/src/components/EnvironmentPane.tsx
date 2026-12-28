@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
+import { useState } from "react";
 import { RefreshCw, Table2 } from "lucide-react";
 import { api } from "../lib/api";
 import { useWorkspaceStore } from "../state/workspaceStore";
@@ -8,11 +9,19 @@ import { useWorkspaceStore } from "../state/workspaceStore";
 export function EnvironmentPane() {
   const { activeWorkspace, envVariables, setEnvVariables, setDataGridTarget } =
     useWorkspaceStore();
+  const [error, setError] = useState<string | null>(null);
 
   async function handleRefresh() {
     if (!activeWorkspace) return;
-    const res = await api.getEnvironment(activeWorkspace.id);
-    setEnvVariables(res.variables);
+    setError(null);
+    try {
+      const res = await api.getEnvironment(activeWorkspace.id);
+      setEnvVariables(res.variables);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to refresh environment"
+      );
+    }
   }
 
   return (
@@ -36,6 +45,18 @@ export function EnvironmentPane() {
           <RefreshCw className="h-3 w-3" /> Refresh
         </button>
       </div>
+
+      {error && (
+        <div
+          className="px-2.5 py-1.5 text-[11px]"
+          style={{
+            color: "var(--danger)",
+            borderBottom: "1px solid var(--border-subtle)",
+          }}
+        >
+          {error}
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto">
         {envVariables.length === 0 ? (

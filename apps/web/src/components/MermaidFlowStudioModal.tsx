@@ -27,6 +27,8 @@ const PALETTE_COLORS: Record<MermaidPalette, { fill: string; stroke: string; tex
   teal: { fill: "#ccfbf1", stroke: "#0d9488", text: "#134e4a" },
 };
 
+let mermaidNodeSeq = 0;
+
 function layoutNodes(graph: MermaidGraph): Record<string, { x: number; y: number }> {
   const pos: Record<string, { x: number; y: number }> = {};
   const isHorizontal = graph.direction === "LR" || graph.direction === "RL";
@@ -110,7 +112,10 @@ export function MermaidFlowStudioModal() {
 
   function handleAddNode() {
     const label = newNodeLabel.trim() || `Step ${graph.nodes.length + 1}`;
-    const id = `N${Date.now().toString(36).slice(-4).toUpperCase()}`;
+    const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const ts = Date.now().toString(36).slice(-4).toUpperCase();
+    const seq = (++mermaidNodeSeq).toString(36).toUpperCase();
+    const id = `N${ts}${seq}${rand}`;
     const nextNode: MermaidNode = {
       id,
       label,

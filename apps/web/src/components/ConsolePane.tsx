@@ -108,6 +108,8 @@ export function ConsolePane() {
         >
           <option value="python">Python</option>
           <option value="r">R</option>
+          <option value="julia">Julia</option>
+          <option value="sql">SQL</option>
           <option value="bash">Bash</option>
         </select>
         <input

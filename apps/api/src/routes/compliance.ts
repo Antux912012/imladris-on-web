@@ -276,6 +276,90 @@ export async function registerComplianceRoutes(
     }
   );
 
+  app.get<{ Params: { id: string; sigId: string } }>(
+    "/api/workspaces/:id/signatures/:sigId/verify",
+    async (req, reply) => {
+      const auth = await requireWorkspacePermission(
+        req,
+        reply,
+        db,
+        config,
+        req.params.id,
+        "read"
+      );
+      if (!auth) return;
+
+      const [sig] = await db
+        .select()
+        .from(electronicSignatures)
+        .where(
+          and(
+            eq(electronicSignatures.id, req.params.sigId),
+            eq(electronicSignatures.workspaceId, req.params.id)
+          )
+        )
+        .limit(1);
+
+      if (!sig) {
+        return reply.code(404).send({ error: "Electronic signature not found" });
+      }
+
+      const hmacSecret = process.env.SIGNATURE_HMAC_SECRET?.trim();
+      if (!hmacSecret && config.mode === "vps") {
+        return reply.code(503).send({
+          error:
+            "Signature verification requires a dedicated SIGNATURE_HMAC_SECRET configured in VPS mode",
+        });
+      }
+      const signingKey = hmacSecret || config.jwtSecret;
+      const expectedHmac = crypto
+        .createHmac("sha256", signingKey)
+        .update(
+          `${sig.workspaceId}|${sig.relPath}|${sig.userId}|${sig.meaning}|${sig.sha256Hash}|${sig.signedAt}`
+        )
+        .digest("hex");
+
+      const expectedBuf = Buffer.from(expectedHmac, "hex");
+      const storedBuf = Buffer.from(sig.signatureHash, "hex");
+      const hmacValid =
+        expectedBuf.length === storedBuf.length &&
+        crypto.timingSafeEqual(expectedBuf, storedBuf);
+
+      let documentExists = false;
+      let currentSha256: string | null = null;
+      let documentMatches = false;
+      try {
+        const absPath = resolveSafeDocPath(
+          config.workspacesRoot,
+          req.params.id,
+          sig.relPath
+        );
+        const content = await fs.readFile(absPath, "utf8");
+        documentExists = true;
+        currentSha256 = crypto
+          .createHash("sha256")
+          .update(content, "utf8")
+          .digest("hex");
+        documentMatches = currentSha256 === sig.sha256Hash;
+      } catch {
+        // Document missing or unreadable
+      }
+
+      return reply.send({
+        signatureId: sig.id,
+        relPath: sig.relPath,
+        signedAt: sig.signedAt,
+        storedSha256: sig.sha256Hash,
+        currentSha256,
+        documentExists,
+        documentMatches,
+        hmacValid,
+        valid: documentExists && documentMatches && hmacValid,
+        verifiedAt: new Date().toISOString(),
+      });
+    }
+  );
+
   app.get("/api/compliance/validation-report", async (req, reply) => {
     const user = await requireAdmin(req, reply, db, config);
     if (!user) return;

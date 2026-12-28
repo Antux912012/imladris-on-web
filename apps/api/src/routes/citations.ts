@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
 // SPDX-License-Identifier: Apache-2.0
 
+import crypto from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { AppConfig } from "../config.js";
 import type { AppDb } from "../db/client.js";
@@ -8,6 +9,16 @@ import { requireAuth } from "../auth/rbac.js";
 
 function sanitizeBibKey(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48) || "ref";
+}
+
+function escapeBibtex(raw: string): string {
+  return raw
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\\/g, "\\textbackslash{}")
+    .replace(/([{}%&$#_])/g, "\\$1")
+    .replace(/~/g, "\\textasciitilde{}")
+    .replace(/\^/g, "\\textasciicircum{}")
+    .trim();
 }
 
 export async function registerCitationRoutes(
@@ -92,14 +103,16 @@ export async function registerCitationRoutes(
       const key = sanitizeBibKey(`${firstAuth}${year}_pmid${pmid}`);
       const bibtex = [
         `@article{${key},`,
-        authors.length > 0 ? `  author = {${authors.join(" and ")}},` : null,
-        `  title = {${title}},`,
-        journal ? `  journal = {${journal}},` : null,
-        `  year = {${year}},`,
-        art.volume ? `  volume = {${art.volume}},` : null,
-        art.issue ? `  number = {${art.issue}},` : null,
-        art.pages ? `  pages = {${art.pages}},` : null,
-        doiVal ? `  doi = {${doiVal}},` : null,
+        authors.length > 0
+          ? `  author = {${authors.map(escapeBibtex).join(" and ")}},`
+          : null,
+        `  title = {${escapeBibtex(title)}},`,
+        journal ? `  journal = {${escapeBibtex(journal)}},` : null,
+        `  year = {${escapeBibtex(year)}},`,
+        art.volume ? `  volume = {${escapeBibtex(art.volume)}},` : null,
+        art.issue ? `  number = {${escapeBibtex(art.issue)}},` : null,
+        art.pages ? `  pages = {${escapeBibtex(art.pages)}},` : null,
+        doiVal ? `  doi = {${escapeBibtex(doiVal)}},` : null,
         `  pmid = {${pmid}}`,
         `}`,
       ]
@@ -139,10 +152,10 @@ export async function registerCitationRoutes(
       const key = sanitizeBibKey(`arxiv${cleaned}`);
       const bibtex = [
         `@article{${key},`,
-        `  title = {${title}},`,
-        `  author = {${authorMatches.join(" and ") || "Unknown"}},`,
-        `  year = {${year}},`,
-        `  eprint = {${cleaned}},`,
+        `  title = {${escapeBibtex(title)}},`,
+        `  author = {${authorMatches.map(escapeBibtex).join(" and ") || "Unknown"}},`,
+        `  year = {${escapeBibtex(year)}},`,
+        `  eprint = {${escapeBibtex(cleaned)}},`,
         `  archivePrefix = {arXiv}`,
         `}`,
       ].join("\n");
@@ -181,14 +194,17 @@ export async function registerCitationRoutes(
     );
     const year = String(msg?.published?.["date-parts"]?.[0]?.[0] ?? "2026");
     const journal = msg?.["container-title"]?.[0] ?? "";
-    const key = sanitizeBibKey(`${authors[0]?.split(" ").pop() ?? "ref"}${year}`);
+    const doiHash = crypto.createHash("sha256").update(cleaned).digest("hex").slice(0, 6);
+    const key = sanitizeBibKey(
+      `${authors[0]?.split(" ").pop() ?? "ref"}${year}_${doiHash}`
+    );
     const bibtex = [
       `@article{${key},`,
-      `  title = {${title}},`,
-      `  author = {${authors.join(" and ") || "Unknown"}},`,
-      journal ? `  journal = {${journal}},` : null,
-      `  year = {${year}},`,
-      `  doi = {${cleaned}}`,
+      `  title = {${escapeBibtex(title)}},`,
+      `  author = {${authors.map(escapeBibtex).join(" and ") || "Unknown"}},`,
+      journal ? `  journal = {${escapeBibtex(journal)}},` : null,
+      `  year = {${escapeBibtex(year)}},`,
+      `  doi = {${escapeBibtex(cleaned)}}`,
       `}`,
     ]
       .filter(Boolean)

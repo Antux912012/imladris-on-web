@@ -92,10 +92,15 @@ function summarizeLineDiff(before: string, after: string): string {
 
 function scrubPhiPii(text: string): string {
   return text
+    .replace(/\bhttps?:\/\/[^\s"'<>]+/gi, "[REDACTED-URL]")
     .replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[REDACTED-SSN]")
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[REDACTED-EMAIL]")
     .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, "[REDACTED-PHONE]")
-    .replace(/\bMRN[:\s#-]*[A-Za-z0-9-]{5,}\b/gi, "[REDACTED-MRN]");
+    .replace(/\bMRN[:\s#-]*[A-Za-z0-9-]{5,}\b/gi, "[REDACTED-MRN]")
+    .replace(/\b(?:19|20)\d{2}[-/](?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])\b/g, "[REDACTED-DATE]")
+    .replace(/\b(?:0?[1-9]|1[0-2])[-/](?:0?[1-9]|[12]\d|3[01])[-/](?:19|20)\d{2}\b/g, "[REDACTED-DATE]")
+    .replace(/\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g, "[REDACTED-IP]")
+    .replace(/\b(?:ZIP|Postal)(?:\s*Code)?[:\s#-]*\d{5}(?:-\d{4})?\b/gi, "[REDACTED-ZIP]");
 }
 
 async function callAiModel(

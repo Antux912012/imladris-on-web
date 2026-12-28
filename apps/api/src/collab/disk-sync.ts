@@ -11,6 +11,28 @@ import { documentSnapshots } from "../db/schema.js";
 import { resolveSafeWorkspacePath } from "../routes/files.js";
 import type { WorkspaceEventBus } from "../ws/events.js";
 
+const documentMutexes = new Map<string, Promise<void>>();
+
+async function withDocumentLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prev = documentMutexes.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => current);
+  documentMutexes.set(key, chained);
+
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (documentMutexes.get(key) === chained) {
+      documentMutexes.delete(key);
+    }
+  }
+}
+
 export function sha256Hex(content: string): string {
   return crypto.createHash("sha256").update(content, "utf8").digest("hex");
 }
@@ -71,41 +93,54 @@ export async function persistYDocToDiskAndSnapshot(
   updatedBy: string | null,
   bus?: WorkspaceEventBus
 ): Promise<void> {
-  const { targetPath } = resolveSafeWorkspacePath(workspacesRoot, workspaceId, relPath);
-  const content = doc.getText("codemirror").toString();
-  const hash = sha256Hex(content);
-  const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+  const { targetPath, normalizedRel } = resolveSafeWorkspacePath(
+    workspacesRoot,
+    workspaceId,
+    relPath
+  );
+  const lockKey = `${workspaceId}:${normalizedRel}`;
 
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  const tmpPath = `${targetPath}.imladris-tmp-${crypto.randomBytes(4).toString("hex")}`;
-  await fs.writeFile(tmpPath, content, "utf8");
-  await fs.rename(tmpPath, targetPath);
+  await withDocumentLock(lockKey, async () => {
+    const content = doc.getText("codemirror").toString();
+    const hash = sha256Hex(content);
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
 
-  const [latest] = await db
-    .select({ sha256Hash: documentSnapshots.sha256Hash })
-    .from(documentSnapshots)
-    .where(
-      and(
-        eq(documentSnapshots.workspaceId, workspaceId),
-        eq(documentSnapshots.relPath, relPath)
+    await fs.mkdir(path.dirname(targetPath), { recursive: true });
+    const tmpPath = `${targetPath}.imladris-tmp-${crypto.randomBytes(4).toString("hex")}`;
+    try {
+      await fs.writeFile(tmpPath, content, "utf8");
+      await fs.rename(tmpPath, targetPath);
+    } catch (err) {
+      await fs.unlink(tmpPath).catch(() => {});
+      throw err;
+    }
+
+    const [latest] = await db
+      .select({ sha256Hash: documentSnapshots.sha256Hash })
+      .from(documentSnapshots)
+      .where(
+        and(
+          eq(documentSnapshots.workspaceId, workspaceId),
+          eq(documentSnapshots.relPath, relPath)
+        )
       )
-    )
-    .orderBy(desc(documentSnapshots.updatedAt))
-    .limit(1);
+      .orderBy(desc(documentSnapshots.updatedAt))
+      .limit(1);
 
-  if (!latest || latest.sha256Hash !== hash) {
-    await db.insert(documentSnapshots).values({
-      id: crypto.randomUUID(),
-      workspaceId,
-      relPath,
-      yjsState: state,
-      sha256Hash: hash,
-      message: null,
-      isCheckpoint: false,
-      updatedBy,
-      updatedAt: Date.now(),
-    });
-  }
+    if (!latest || latest.sha256Hash !== hash) {
+      await db.insert(documentSnapshots).values({
+        id: crypto.randomUUID(),
+        workspaceId,
+        relPath,
+        yjsState: state,
+        sha256Hash: hash,
+        message: null,
+        isCheckpoint: false,
+        updatedBy,
+        updatedAt: Date.now(),
+      });
+    }
+  });
 
   bus?.publish(workspaceId, {
     type: "file_tree_changed",

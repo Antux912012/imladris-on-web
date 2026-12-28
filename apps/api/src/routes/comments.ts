@@ -294,6 +294,28 @@ export async function registerCommentRoutes(
       let skipped = 0;
       const now = Date.now();
 
+      const formatMergedBody = (
+        rawBody: string,
+        authorName?: string
+      ): string => {
+        const cleanBody = rawBody.trim();
+        const cleanAuthor = authorName?.trim();
+        if (
+          !cleanAuthor ||
+          cleanAuthor === auth.user.displayName ||
+          cleanBody.startsWith(`**[${cleanAuthor}]** `)
+        ) {
+          return cleanBody;
+        }
+        return `**[${cleanAuthor}]** ${cleanBody}`;
+      };
+
+      const messageDedupKey = (
+        body: string,
+        authorName?: string,
+        createdAt?: number
+      ): string => `${authorName?.trim() ?? ""}|${createdAt ?? ""}|${body.trim()}`;
+
       for (const incoming of parsed.data.threads) {
         const firstBody = incoming.messages[0]?.body.trim() ?? "";
         const fp = `${incoming.anchorLine}|${incoming.anchorQuote.trim()}|${firstBody}`;
@@ -301,21 +323,60 @@ export async function registerCommentRoutes(
 
         if (existingMatch) {
           // Append any new messages not already present in this thread
-          const existingBodies = new Set(
-            existingMatch.messages.map((m) => m.body.trim())
+          const existingIds = new Set(existingMatch.messages.map((m) => m.id));
+          const existingKeys = new Set(
+            existingMatch.messages.flatMap((m) => [
+              messageDedupKey(m.body, m.authorName, m.createdAt),
+              messageDedupKey(m.body, auth.user.displayName, m.createdAt),
+            ])
           );
           let addedAny = false;
           for (const msg of incoming.messages) {
             const cleanBody = msg.body.trim();
-            if (!cleanBody || existingBodies.has(cleanBody)) continue;
+            if (!cleanBody) continue;
+            if (msg.id && existingIds.has(msg.id)) continue;
+
+            const persistedBody = formatMergedBody(cleanBody, msg.authorName);
+            const rawKey = messageDedupKey(cleanBody, msg.authorName, msg.createdAt);
+            const formattedKey = messageDedupKey(
+              persistedBody,
+              msg.authorName,
+              msg.createdAt
+            );
+            const storedAuthorKey = messageDedupKey(
+              persistedBody,
+              auth.user.displayName,
+              msg.createdAt
+            );
+            if (
+              existingKeys.has(rawKey) ||
+              existingKeys.has(formattedKey) ||
+              existingKeys.has(storedAuthorKey)
+            ) {
+              continue;
+            }
+
+            let messageId: string = crypto.randomUUID();
+            if (msg.id) {
+              const [collision] = await db
+                .select({ id: commentMessages.id })
+                .from(commentMessages)
+                .where(eq(commentMessages.id, msg.id))
+                .limit(1);
+              if (!collision) messageId = msg.id;
+            }
+
             await db.insert(commentMessages).values({
-              id: crypto.randomUUID(),
+              id: messageId,
               threadId: existingMatch.id,
               authorId: auth.user.id,
-              body: cleanBody,
+              body: persistedBody,
               createdAt: msg.createdAt ?? now,
             });
-            existingBodies.add(cleanBody);
+            existingIds.add(messageId);
+            existingKeys.add(rawKey);
+            existingKeys.add(formattedKey);
+            existingKeys.add(storedAuthorKey);
             mergedMessages++;
             addedAny = true;
           }
@@ -352,11 +413,20 @@ export async function registerCommentRoutes(
         });
 
         for (const msg of incoming.messages) {
+          let messageId: string = crypto.randomUUID();
+          if (msg.id) {
+            const [collision] = await db
+              .select({ id: commentMessages.id })
+              .from(commentMessages)
+              .where(eq(commentMessages.id, msg.id))
+              .limit(1);
+            if (!collision) messageId = msg.id;
+          }
           await db.insert(commentMessages).values({
-            id: crypto.randomUUID(),
+            id: messageId,
             threadId,
             authorId: auth.user.id,
-            body: msg.body.trim(),
+            body: formatMergedBody(msg.body, msg.authorName),
             createdAt: msg.createdAt ?? now,
           });
           mergedMessages++;

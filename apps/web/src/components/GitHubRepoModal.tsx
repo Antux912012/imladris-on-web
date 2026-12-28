@@ -355,7 +355,7 @@ export function GitHubRepoModal({ onWorkspaceChanged }: Props) {
                 }}
               />
               <p className="text-[11px]" style={{ color: "var(--fg-muted)" }}>
-                Stored only in your browser&apos;s localStorage and sent directly to{" "}
+                Stored only in your browser&apos;s sessionStorage and sent directly to{" "}
                 <code>api.github.com</code>. Needs <code>repo</code> &amp; <code>read:user</code>{" "}
                 (or fine-grained Contents: Read &amp; Write).
               </p>

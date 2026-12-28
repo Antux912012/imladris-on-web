@@ -23,7 +23,11 @@ export function PlotsPane() {
       style={{ backgroundColor: "var(--bg-surface)" }}
     >
       {plots
-        .filter((src) => src.startsWith("data:image/png;base64,"))
+        .filter(
+          (src) =>
+            src.startsWith("data:image/png;base64,") ||
+            src.startsWith("data:image/svg+xml")
+        )
         .map((src, idx) => (
         <div
           key={`${idx}-${src.slice(-16)}`}

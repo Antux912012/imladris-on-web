@@ -1096,32 +1096,50 @@ export const api = {
       sdvHash: res.sdvHash,
     };
   },
-  qualListSegments: async (workspaceId: string) => {
+  qualListSegments: async (workspaceId: string, blinded?: boolean) => {
     if (isClientOnlyMode()) {
       return { segments: localStandaloneApi.qualListSegments(workspaceId) };
     }
     return requestJson<{ segments: QualSegment[] }>(
-      `/api/workspaces/${workspaceId}/qual/segments`
+      `/api/workspaces/${workspaceId}/qual/segments${blinded ? "?blinded=1" : ""}`
     );
   },
-  qualGetBiostats: async (workspaceId: string): Promise<QualBiostatReport> => {
+  qualGetBiostats: async (
+    workspaceId: string,
+    blinded?: boolean
+  ): Promise<QualBiostatReport> => {
     if (isClientOnlyMode()) {
       return localStandaloneApi.qualGetBiostats(workspaceId);
     }
     const res = await requestJson<{ report: QualBiostatReport }>(
-      `/api/workspaces/${workspaceId}/qual/biostats`
+      `/api/workspaces/${workspaceId}/qual/biostats${blinded ? "?blinded=1" : ""}`
     );
     return res.report;
   },
+  qualGetEvidence: async (
+    workspaceId: string,
+    format: "json" | "csv" | "tsv" | "qmd" = "json",
+    blinded?: boolean
+  ) => {
+    const params = new URLSearchParams({ format });
+    if (blinded) params.set("blinded", "1");
+    return requestJson<{
+      rows: Array<Record<string, unknown>>;
+      exported: string;
+    }>(`/api/workspaces/${workspaceId}/qual/evidence?${params.toString()}`);
+  },
   qualGetNetwork: async (
     workspaceId: string,
-    mode: "cooccurrence" | "bipartite" = "cooccurrence"
+    mode: "cooccurrence" | "bipartite" = "cooccurrence",
+    blinded?: boolean
   ) => {
     if (isClientOnlyMode()) {
       return { graph: localStandaloneApi.qualGetNetwork(workspaceId, mode) };
     }
+    const params = new URLSearchParams({ mode });
+    if (blinded) params.set("blinded", "1");
     return requestJson<{ graph: QualGraph; serialized: string }>(
-      `/api/workspaces/${workspaceId}/qual/network?mode=${mode}`
+      `/api/workspaces/${workspaceId}/qual/network?${params.toString()}`
     );
   },
   qualImportNetwork: async (

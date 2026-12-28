@@ -13,7 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { CommentThread } from "@imladris/shared";
-import { api } from "../lib/api";
+import { api, getConfiguredServerUrl, isClientOnlyMode } from "../lib/api";
 import { useWorkspaceStore } from "../state/workspaceStore";
 
 function downloadBlob(filename: string, content: string, mime: string) {
@@ -60,6 +60,41 @@ export function CommentsPane() {
   useEffect(() => {
     loadComments();
   }, [loadComments]);
+
+  const activeFilePathRef = useRef<string | null>(activeFilePath);
+  const loadCommentsRef = useRef(loadComments);
+  useEffect(() => {
+    activeFilePathRef.current = activeFilePath;
+    loadCommentsRef.current = loadComments;
+  }, [activeFilePath, loadComments]);
+
+  useEffect(() => {
+    if (!activeWorkspace?.id || isClientOnlyMode()) return;
+    const configuredBase = getConfiguredServerUrl();
+    const wsTarget = configuredBase
+      ? configuredBase.replace(/^http/i, "ws")
+      : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${window.location.host}`;
+    const sock = new WebSocket(`${wsTarget}/ws/events/${activeWorkspace.id}`);
+    sock.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data as string) as {
+          type?: string;
+          payload?: { relPath?: string };
+        };
+        if (msg.type === "comment_added" || msg.type === "comment_resolved") {
+          const currentPath = activeFilePathRef.current;
+          if (!msg.payload?.relPath || msg.payload.relPath === currentPath) {
+            void loadCommentsRef.current();
+          }
+        }
+      } catch {
+        // Ignore malformed event frames
+      }
+    };
+    return () => {
+      sock.close();
+    };
+  }, [activeWorkspace?.id]);
 
   async function handleCreateThread(e: React.FormEvent) {
     e.preventDefault();

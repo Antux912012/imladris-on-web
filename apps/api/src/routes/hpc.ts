@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import crypto from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { ExecuteEngineSchema } from "@imladris/shared";
 import { z } from "zod";
@@ -209,7 +209,13 @@ export async function registerHpcRoutes(
       await db
         .update(computeJobs)
         .set({ status: "CANCELLED", completedAt: Date.now() })
-        .where(and(eq(computeJobs.id, req.params.jobId), eq(computeJobs.workspaceId, req.params.id)));
+        .where(
+          and(
+            eq(computeJobs.id, req.params.jobId),
+            eq(computeJobs.workspaceId, req.params.id),
+            inArray(computeJobs.status, ["QUEUED", "RUNNING"])
+          )
+        );
 
       void fetch(`${config.runnerUrl}/restart`, {
         method: "POST",

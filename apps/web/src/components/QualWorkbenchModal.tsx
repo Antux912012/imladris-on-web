@@ -120,8 +120,8 @@ export function QualWorkbenchModal() {
     try {
       const [cRes, sRes, bRes, aRes] = await Promise.all([
         api.qualListCodes(activeWorkspace.id),
-        api.qualListSegments(activeWorkspace.id),
-        api.qualGetBiostats(activeWorkspace.id),
+        api.qualListSegments(activeWorkspace.id, blindedMode),
+        api.qualGetBiostats(activeWorkspace.id, blindedMode),
         api.qualGetAudit(activeWorkspace.id),
       ]);
       setCodes(cRes.codes);
@@ -134,7 +134,7 @@ export function QualWorkbenchModal() {
     } finally {
       setBusy(false);
     }
-  }, [activeWorkspace?.id, showQualModal]);
+  }, [activeWorkspace?.id, showQualModal, blindedMode]);
 
   useEffect(() => {
     void loadAll();

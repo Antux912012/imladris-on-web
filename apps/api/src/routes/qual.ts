@@ -298,10 +298,33 @@ export async function registerQualRoutes(
       return reply.code(404).send({ error: "Qual code not found" });
     }
 
-    await db.delete(qualCodes).where(eq(qualCodes.id, scopedDbId));
     const publicId = scopedDbId.startsWith(`${id}::`)
       ? scopedDbId.slice(id.length + 2)
       : scopedDbId;
+
+    const [referencingSegment] = await db
+      .select({ id: qualSegments.id })
+      .from(qualSegments)
+      .where(and(eq(qualSegments.workspaceId, id), eq(qualSegments.codeId, publicId)))
+      .limit(1);
+    if (referencingSegment) {
+      return reply.code(409).send({
+        error: "Cannot delete code while it is referenced by existing coded segments",
+      });
+    }
+
+    const [childCode] = await db
+      .select({ id: qualCodes.id })
+      .from(qualCodes)
+      .where(and(eq(qualCodes.workspaceId, id), eq(qualCodes.parentId, publicId)))
+      .limit(1);
+    if (childCode) {
+      return reply.code(409).send({
+        error: "Cannot delete code while child codes reference it as parent",
+      });
+    }
+
+    await db.delete(qualCodes).where(eq(qualCodes.id, scopedDbId));
 
     await appendQualAudit(db, {
       workspaceId: id,
@@ -355,6 +378,19 @@ export async function registerQualRoutes(
         )
       );
 
+    const existingCreatedAtBySpanId = new Map<string, number>();
+    const rowPrefix = `${id}::${normalizedRel}::`;
+    for (const row of existingRows) {
+      if (row.id.startsWith(rowPrefix)) {
+        const rest = row.id.slice(rowPrefix.length);
+        const lastSep = rest.lastIndexOf("::");
+        const spanId = lastSep >= 0 ? rest.slice(0, lastSep) : rest;
+        if (!existingCreatedAtBySpanId.has(spanId)) {
+          existingCreatedAtBySpanId.set(spanId, row.createdAt);
+        }
+      }
+    }
+
     if (parsed.data.blinded) {
       // Blinded sync: only replace spans owned by the active coder
       for (const row of existingRows) {
@@ -381,6 +417,7 @@ export async function registerQualRoutes(
     const storedSegments: QualSegment[] = [];
     for (let i = 0; i < toInsert.length; i++) {
       const sp = toInsert[i]!;
+      const createdAt = existingCreatedAtBySpanId.get(sp.id) ?? now;
       const dbId = `${id}::${normalizedRel}::${sp.id}::${i}`;
       await db.insert(qualSegments).values({
         id: dbId,
@@ -398,9 +435,9 @@ export async function registerQualRoutes(
         citationKey: sp.citationKey ?? null,
         sourceUri: sp.sourceUri ?? null,
         sdvHash: sp.sdvHash,
-        createdAt: now,
+        createdAt,
       });
-      storedSegments.push({ ...sp, id: sp.id });
+      storedSegments.push({ ...sp, id: sp.id, createdUtc: new Date(createdAt).toISOString() });
     }
 
     const auditEntry = await appendQualAudit(db, {
@@ -469,13 +506,17 @@ export async function registerQualRoutes(
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "read");
     if (!auth) return;
 
+    const query = req.query as { blinded?: string };
     const rows = await db
       .select()
       .from(qualSegments)
       .where(eq(qualSegments.workspaceId, id))
       .orderBy(asc(qualSegments.docPath), asc(qualSegments.lineStart));
 
-    const segments = rows.map(rowToQualSegment);
+    let segments = rows.map(rowToQualSegment);
+    if (query.blinded === "1" || query.blinded === "true") {
+      segments = segments.filter((sp) => matchesUserCoder(sp.coderId, auth.user));
+    }
     const report = computeQualBiostats(segments);
     return reply.send({ report });
   });
@@ -485,7 +526,7 @@ export async function registerQualRoutes(
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "read");
     if (!auth) return;
 
-    const query = req.query as { format?: string };
+    const query = req.query as { format?: string; blinded?: string };
     const fmt =
       query.format === "json" ||
       query.format === "csv" ||
@@ -500,7 +541,10 @@ export async function registerQualRoutes(
       .where(eq(qualSegments.workspaceId, id))
       .orderBy(asc(qualSegments.docPath), asc(qualSegments.lineStart));
 
-    const segments = rows.map(rowToQualSegment);
+    let segments = rows.map(rowToQualSegment);
+    if (query.blinded === "1" || query.blinded === "true") {
+      segments = segments.filter((sp) => matchesUserCoder(sp.coderId, auth.user));
+    }
     const exported = exportEvidenceMatrix(segments, fmt);
     const evidenceRows = segments.map((s) => ({
       spanId: s.id,
@@ -524,7 +568,7 @@ export async function registerQualRoutes(
     const auth = await requireWorkspacePermission(req, reply, db, config, id, "read");
     if (!auth) return;
 
-    const query = req.query as { mode?: string; format?: string };
+    const query = req.query as { mode?: string; format?: string; blinded?: string };
     const mode = query.mode === "bipartite" ? "bipartite" : "cooccurrence";
     const format =
       query.format === "cx2" || query.format === "graphml" ? query.format : "json";
@@ -538,7 +582,10 @@ export async function registerQualRoutes(
       ...rowToQualCode(c),
       id: c.id.startsWith(`${id}::`) ? c.id.slice(id.length + 2) : c.id,
     }));
-    const segments = segRows.map(rowToQualSegment);
+    let segments = segRows.map(rowToQualSegment);
+    if (query.blinded === "1" || query.blinded === "true") {
+      segments = segments.filter((sp) => matchesUserCoder(sp.coderId, auth.user));
+    }
     const graph = buildQualNetwork(codes, segments, mode);
     const serialized =
       format === "cx2"

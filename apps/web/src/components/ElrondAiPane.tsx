@@ -70,7 +70,10 @@ export function ElrondAiPane() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
   const [temperature, setTemperature] = useState(0.2);
+  const [includeDocContext, setIncludeDocContext] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  const contextExcerpt = docContent.slice(0, 2000);
 
   // Direct Editor Writing state
   const [directInstruction, setDirectInstruction] = useState("");
@@ -106,14 +109,14 @@ export function ElrondAiPane() {
     }
     setBusy(true);
     try {
+      const systemContent = includeDocContext
+        ? `You are Elrond, a scientific writing and data analysis assistant inside Imladris. Current document excerpt:\n${contextExcerpt}`
+        : "You are Elrond, a scientific writing and data analysis assistant inside Imladris.";
       const res = await api.chatAi(
         [
           {
             role: "system",
-            content: `You are Elrond, a scientific writing and data analysis assistant inside Imladris. Current document excerpt:\n${docContent.slice(
-              0,
-              2000
-            )}`,
+            content: systemContent,
           },
           ...nextMessages,
         ],
@@ -334,6 +337,28 @@ export function ElrondAiPane() {
                 </div>
               ))
             )}
+          </div>
+
+          <div
+            className="flex shrink-0 items-center justify-between px-2.5 py-1 text-[11px]"
+            style={{
+              backgroundColor: "var(--bg-sidebar)",
+              borderTop: "1px solid var(--border-subtle)",
+              color: "var(--fg-muted)",
+            }}
+          >
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input
+                type="checkbox"
+                checked={includeDocContext}
+                onChange={(e) => setIncludeDocContext(e.target.checked)}
+                className="accent-[var(--accent)]"
+              />
+              <span>
+                Include active doc context ({contextExcerpt.length.toLocaleString()} chars
+                {docContent.length > 2000 ? ` of ${docContent.length.toLocaleString()}` : ""})
+              </span>
+            </label>
           </div>
 
           <form
